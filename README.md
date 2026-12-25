@@ -1,5 +1,8 @@
+# SriPrep
+
+Voice-first multilingual study and interview mentor built with Sarvam AI for the Sarvam AI Year-End Hackathon.
+
 **Track:** Resolution 04 — Learn a New Skill | **Participation:** Solo
-Voice-first multilingual study and interview mentor built with Sarvam AI (Year-End Hackathon — Resolution 04)
 
 ## Architecture (5 Sarvam AI Products via `sarvamai>=0.1.52`)
 1. **Document AI** (`client.doc_ai.parse`) — PDF notes to Markdown *(Day 2)*
