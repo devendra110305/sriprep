@@ -5,7 +5,7 @@
 Built **Solo** for the **Sarvam AI Year-End Hackathon** · **Track:** Resolution 04 — *Learn a New Skill*
 
 - **Live Demo:** `[Live Demo URL]`
-- **Demo Video (90s):** `[Demo Video URL]`
+- **Demo Video:** https://youtu.be/CIeD5vYPBq0
 
 ---
 
