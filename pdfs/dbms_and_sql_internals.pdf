@@ -1,0 +1,87 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 3513 >>
+stream
+BT /F2 18 Tf 54 738.0 Td (DBMS & SQL Internals - Study Notes) Tj ET
+BT /F1 9.5 Tf 54 712.0 Td (SriPrep Built-in Study Pack | Sarvam AI Year-End Hackathon) Tj ET
+0.6 w 54 698.0 m 558 698.0 l S
+BT /F2 13 Tf 54 676.0 Td (1. ACID Properties & Transactions) Tj ET
+BT /F1 10.5 Tf 54 656.0 Td (A database transaction bundles one or more SQL statements into a single atomic) Tj ET
+BT /F1 10.5 Tf 54 641.5 Td (unit of work guaranteed by ACID properties.) Tj ET
+BT /F1 10.5 Tf 54 623.0 Td (- Atomicity: All-or-nothing execution powered by undo logs that roll back partial) Tj ET
+BT /F1 10.5 Tf 54 608.5 Td (changes when a transaction fails.) Tj ET
+BT /F1 10.5 Tf 54 590.0 Td (- Consistency: Every committed transaction moves the database from one valid state) Tj ET
+BT /F1 10.5 Tf 54 575.5 Td (to another while enforcing PRIMARY KEY, FOREIGN KEY, UNIQUE, and CHECK) Tj ET
+BT /F1 10.5 Tf 54 561.0 Td (constraints.) Tj ET
+BT /F1 10.5 Tf 54 542.5 Td (- Isolation: Concurrent transactions do not interfere unexpectedly, implemented) Tj ET
+BT /F1 10.5 Tf 54 528.0 Td (via locking protocols or Multi-Version Concurrency Control \(MVCC\).) Tj ET
+BT /F1 10.5 Tf 54 509.5 Td (- Durability: Committed writes survive power loss or crashes using Write-Ahead) Tj ET
+BT /F1 10.5 Tf 54 495.0 Td (Logging \(WAL\) and redo logs flushed to stable storage before commit returns.) Tj ET
+BT /F2 13 Tf 54 470.5 Td (2. SQL Isolation Levels & Read Anomalies) Tj ET
+BT /F1 10.5 Tf 54 450.5 Td (- Read Uncommitted: Allows dirty reads, non-repeatable reads, and phantom reads.) Tj ET
+BT /F1 10.5 Tf 54 432.0 Td (- Read Committed: Prevents dirty reads; still allows non-repeatable reads and) Tj ET
+BT /F1 10.5 Tf 54 417.5 Td (phantom reads \(PostgreSQL default\).) Tj ET
+BT /F1 10.5 Tf 54 399.0 Td (- Repeatable Read: Prevents dirty and non-repeatable reads; InnoDB also applies) Tj ET
+BT /F1 10.5 Tf 54 384.5 Td (gap locks to stop phantom reads.) Tj ET
+BT /F1 10.5 Tf 54 366.0 Td (- Serializable: Strictest level; prevents all three anomalies at the cost of) Tj ET
+BT /F1 10.5 Tf 54 351.5 Td (reduced concurrency or serialization retries.) Tj ET
+BT /F2 13 Tf 54 327.0 Td (3. Indexing & B+ Tree Internals) Tj ET
+BT /F1 10.5 Tf 54 307.0 Td (- B+ Trees store routing keys in internal nodes and all data pointers in) Tj ET
+BT /F1 10.5 Tf 54 292.5 Td (sequentially linked leaf nodes, delivering O\(log n\) point lookups and fast range) Tj ET
+BT /F1 10.5 Tf 54 278.0 Td (scans.) Tj ET
+BT /F1 10.5 Tf 54 259.5 Td (- Clustered Index: Determines the physical storage order of table rows \(only one) Tj ET
+BT /F1 10.5 Tf 54 245.0 Td (per table, usually the PRIMARY KEY\).) Tj ET
+BT /F1 10.5 Tf 54 226.5 Td (- Covering Index: Contains every column referenced by a query so the database) Tj ET
+BT /F1 10.5 Tf 54 212.0 Td (executes an index-only scan without extra heap fetches.) Tj ET
+BT /F1 10.5 Tf 54 193.5 Td (- Leftmost Prefix Rule: A composite index on \(a, b, c\) accelerates predicates on) Tj ET
+BT /F1 10.5 Tf 54 179.0 Td (\(a\), \(a, b\), and \(a, b, c\), but cannot accelerate \(b\) alone.) Tj ET
+BT /F2 13 Tf 54 154.5 Td (4. Normalization & Query Planning) Tj ET
+BT /F1 10.5 Tf 54 134.5 Td (- 1NF: Atomic column values with no repeating groups.) Tj ET
+BT /F1 10.5 Tf 54 116.0 Td (- 2NF: 1NF plus no partial dependency on a subset of a composite primary key.) Tj ET
+BT /F1 10.5 Tf 54 97.5 Td (- 3NF: 2NF plus no transitive dependency between non-key attributes, eliminating) Tj ET
+BT /F1 10.5 Tf 54 83.0 Td (update, insert, and delete anomalies.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 298 >>
+stream
+BT /F1 10.5 Tf 54 738.0 Td (- Query Tuning: Run EXPLAIN ANALYZE to identify unexpected sequential scans,) Tj ET
+BT /F1 10.5 Tf 54 723.5 Td (misestimated row counts, spilled sorts, and suboptimal join algorithms \(nested) Tj ET
+BT /F1 10.5 Tf 54 709.0 Td (loop vs. hash join vs. merge join\).) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000003837 00000 n 
+0000003973 00000 n 
+0000004322 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+4458
+%%EOF

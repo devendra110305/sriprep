@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="SriPrep icon">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F05A1E" />
+      <stop offset="52%" stop-color="#EC4899" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="56" fill="url(#bg)" />
+  <path d="M128 62 L212 102 L128 142 L44 102 Z" fill="#FFFFFF" />
+  <path d="M74 122 V162 C74 176 98 188 128 188 C158 188 182 176 182 162 V122 L128 148 Z" fill="#F8FAFC" opacity="0.92" />
+  <rect x="200" y="106" width="8" height="58" rx="4" fill="#FDE047" />
+  <circle cx="204" cy="170" r="9" fill="#FDE047" />
+</svg>

@@ -1,0 +1,18 @@
+{
+  "name": "SriPrep — AI Study & Interview Mentor",
+  "short_name": "SriPrep",
+  "description": "Voice-first multilingual study and interview mentor powered by Sarvam AI across 14 Indian languages.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#0F172A",
+  "theme_color": "#F05A1E",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

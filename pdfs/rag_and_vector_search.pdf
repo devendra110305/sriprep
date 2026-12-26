@@ -1,0 +1,90 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [6 0 R 8 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Length 3478 >>
+stream
+BT /F2 18 Tf 54 738.0 Td (RAG & Vector Search - Study Notes) Tj ET
+BT /F1 9.5 Tf 54 712.0 Td (SriPrep Built-in Study Pack | Sarvam AI Year-End Hackathon) Tj ET
+0.6 w 54 698.0 m 558 698.0 l S
+BT /F2 13 Tf 54 676.0 Td (1. Retrieval-Augmented Generation \(RAG\)) Tj ET
+BT /F1 10.5 Tf 54 656.0 Td (RAG combines a non-parametric external knowledge base \(indexed as dense vectors\)) Tj ET
+BT /F1 10.5 Tf 54 641.5 Td (with a parametric Large Language Model \(LLM\) so answers stay grounded in up-to-) Tj ET
+BT /F1 10.5 Tf 54 627.0 Td (date, domain-specific facts.) Tj ET
+BT /F1 10.5 Tf 54 608.5 Td (- Ingestion Pipeline: Load documents, split them into overlapping chunks) Tj ET
+BT /F1 10.5 Tf 54 594.0 Td (\(typically 300-500 tokens with 50-token overlap\), compute embeddings, and store) Tj ET
+BT /F1 10.5 Tf 54 579.5 Td (vectors plus metadata inside a vector database such as FAISS, Pinecone, or Chroma.) Tj ET
+BT /F1 10.5 Tf 54 561.0 Td (- Retrieval Step: Embed the user query with the SAME embedding model used during) Tj ET
+BT /F1 10.5 Tf 54 546.5 Td (ingestion, then run similarity search \(cosine similarity or inner product\) to) Tj ET
+BT /F1 10.5 Tf 54 532.0 Td (fetch the top-k most relevant chunks.) Tj ET
+BT /F1 10.5 Tf 54 513.5 Td (- Grounded Generation: Inject retrieved chunks into the prompt with instructions) Tj ET
+BT /F1 10.5 Tf 54 499.0 Td (to cite sources and abstain when context is missing, significantly reducing) Tj ET
+BT /F1 10.5 Tf 54 484.5 Td (hallucinations.) Tj ET
+BT /F2 13 Tf 54 460.0 Td (2. Chunking Strategies & Hybrid Retrieval) Tj ET
+BT /F1 10.5 Tf 54 440.0 Td (- Fixed-Size vs. Semantic Chunking: Fixed-size windows can cut sentences or tables) Tj ET
+BT /F1 10.5 Tf 54 425.5 Td (mid-thought; recursive or semantic chunking preserves conceptual boundaries and) Tj ET
+BT /F1 10.5 Tf 54 411.0 Td (improves retrieval precision.) Tj ET
+BT /F1 10.5 Tf 54 392.5 Td (- Hybrid Retrieval: Combining dense vector search \(semantic meaning\) with BM25) Tj ET
+BT /F1 10.5 Tf 54 378.0 Td (lexical search \(exact IDs, acronyms, error codes\) lifts recall across both) Tj ET
+BT /F1 10.5 Tf 54 363.5 Td (conceptual and keyword-heavy queries.) Tj ET
+BT /F1 10.5 Tf 54 345.0 Td (- Reranking: A cross-encoder reranker jointly scores each \(query, chunk\) pair to) Tj ET
+BT /F1 10.5 Tf 54 330.5 Td (reorder candidates before sending the best subset to the LLM, mitigating the lost-) Tj ET
+BT /F1 10.5 Tf 54 316.0 Td (in-the-middle problem.) Tj ET
+BT /F2 13 Tf 54 291.5 Td (3. Fine-Tuning vs. RAG) Tj ET
+BT /F1 10.5 Tf 54 271.5 Td (- Choose RAG when knowledge updates frequently, answers require source citations) Tj ET
+BT /F1 10.5 Tf 54 257.0 Td (and attribution, or documents have per-user access control lists.) Tj ET
+BT /F1 10.5 Tf 54 238.5 Td (- Choose Fine-Tuning \(or LoRA\) to adapt output style, formatting, tone, or) Tj ET
+BT /F1 10.5 Tf 54 224.0 Td (specialized reasoning patterns - not to memorize mutable facts.) Tj ET
+BT /F2 13 Tf 54 199.5 Td (4. Evaluating RAG Systems \(The RAG Triad\)) Tj ET
+BT /F1 10.5 Tf 54 179.5 Td (- Context Precision & Recall: Did retrieval fetch truly relevant chunks without) Tj ET
+BT /F1 10.5 Tf 54 165.0 Td (excessive noise?) Tj ET
+BT /F1 10.5 Tf 54 146.5 Td (- Faithfulness \(Groundedness\): Is every claim in the generated answer supported by) Tj ET
+BT /F1 10.5 Tf 54 132.0 Td (the retrieved context?) Tj ET
+BT /F1 10.5 Tf 54 113.5 Td (- Answer Relevance: Does the final answer directly address the user's question?) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 5 0 R >>
+endobj
+7 0 obj
+<< /Length 646 >>
+stream
+BT /F2 13 Tf 54 732.0 Td (5. Latency & Production Best Practices) Tj ET
+BT /F1 10.5 Tf 54 712.0 Td (- Use Approximate Nearest Neighbor \(ANN\) indexes such as HNSW or IVF to scale) Tj ET
+BT /F1 10.5 Tf 54 697.5 Td (similarity search to millions of vectors with millisecond latency.) Tj ET
+BT /F1 10.5 Tf 54 679.0 Td (- Cache frequent query embeddings and apply metadata pre-filtering before vector) Tj ET
+BT /F1 10.5 Tf 54 664.5 Td (search to tighten accuracy and cost.) Tj ET
+BT /F1 10.5 Tf 54 646.0 Td (- Track prompt token budgets, abstention rate, and citation coverage continuously) Tj ET
+BT /F1 10.5 Tf 54 631.5 Td (after deployment.) Tj ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 7 0 R >>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000003802 00000 n 
+0000003938 00000 n 
+0000004635 00000 n 
+trailer
+<< /Size 9 /Root 1 0 R >>
+startxref
+4771
+%%EOF

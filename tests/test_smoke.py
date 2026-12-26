@@ -1,0 +1,303 @@
+"""Offline unit/smoke tests for SriPrep (100% Sarvam-native, 14 languages, 0 API credits)."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import re
+from types import SimpleNamespace
+import unittest
+
+import sample_data
+import sarvam_pipeline as sp
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+class TestSarvamNativeOnly(unittest.TestCase):
+    def test_zero_third_party_model_references(self) -> None:
+        banned = re.compile(r"\b(deepseek|gemma|glm|kimi|qwen)\w*", flags=re.IGNORECASE)
+        for filename in ("sarvam_pipeline.py", "app.py"):
+            content = (PROJECT_ROOT / filename).read_text(encoding="utf-8")
+            matches = banned.findall(content)
+            self.assertEqual(matches, [], f"Found disallowed model references in {filename}: {matches}")
+
+    def test_sarvam_flashcard_models_only(self) -> None:
+        self.assertEqual(
+            sp.SARVAM_FLASHCARD_MODEL_IDS,
+            ("sarvam-105b", "sarvam-105b-conversations"),
+        )
+        self.assertEqual(
+            [key for key, _ in sp.SARVAM_PRODUCTS],
+            ["doc_ai", "sarvam_105b", "saaras", "dictate", "mayura", "prism", "bulbul"],
+        )
+
+
+class TestFourteenLanguageRegistry(unittest.TestCase):
+    REQUIRED_FIELDS = {
+        "code",
+        "native_name",
+        "tier",
+        "supports_tts",
+        "supports_mayura",
+        "supports_transliterate",
+        "dictate_code",
+    }
+
+    def test_exactly_fourteen_languages_with_required_fields(self) -> None:
+        self.assertEqual(len(sp.LANGUAGES), 14)
+        for name, meta in sp.LANGUAGES.items():
+            missing = self.REQUIRED_FIELDS - set(meta.keys())
+            self.assertFalse(missing, f"Language '{name}' missing fields: {missing}")
+            self.assertIn(meta["tier"], (1, 2))
+            self.assertTrue(meta["code"].endswith("-IN"))
+
+    def test_odia_uses_od_in_for_rest_and_or_in_for_dictate(self) -> None:
+        odia = sp.get_language_meta("Odia")
+        self.assertEqual(odia["code"], "od-IN")
+        self.assertEqual(odia["dictate_code"], "or-IN")
+        self.assertEqual(sp.get_dictate_language_code("od-IN"), "or-IN")
+        self.assertTrue(odia["supports_tts"])
+        self.assertTrue(odia["supports_mayura"])
+
+    def test_tier2_languages_auto_route_to_sarvam_translate_and_disable_tts(self) -> None:
+        for code in ("as-IN", "ur-IN", "sa-IN"):
+            meta = sp.get_language_meta(code)
+            self.assertEqual(meta["tier"], 2)
+            self.assertFalse(meta["supports_tts"])
+            self.assertFalse(meta["supports_mayura"])
+            self.assertFalse(meta["supports_transliterate"])
+            self.assertEqual(
+                sp.resolve_translation_model(code, requested_model="mayura:v1"),
+                "sarvam-translate:v1",
+            )
+            self.assertEqual(sp.transliterate_to_roman("Sample", code), "Sample")
+
+    def test_tier1_keeps_mayura_when_requested(self) -> None:
+        self.assertEqual(
+            sp.resolve_translation_model("te-IN", requested_model="mayura:v1"),
+            "mayura:v1",
+        )
+
+
+class TestSmartChunking(unittest.TestCase):
+    def test_chunk_study_notes_splits_70k_document_with_overlap(self) -> None:
+        sections = [
+            f"## Section {i}: Topic {i}\n" + (f"Detailed concept explanation for module {i}. " * 35)
+            for i in range(1, 55)
+        ]
+        big_doc = "\n\n".join(sections)
+        self.assertGreater(len(big_doc), 70000)
+
+        chunks = sp.chunk_study_notes(big_doc, chunk_size=1100, overlap=150)
+        self.assertGreater(len(chunks), 60)
+        self.assertTrue(all(len(c) <= 1200 for c in chunks))
+        self.assertTrue(any("Section 54" in c for c in chunks))
+
+        ctx, label = sp.retrieve_relevant_context_with_meta(big_doc, "Section 54", top_k=6)
+        self.assertEqual(label, sp.SMART_CHUNKING_LABEL)
+        self.assertIn("Section 54", ctx)
+
+    def test_short_doc_uses_full_context(self) -> None:
+        short_doc = "# Short Notes\nRAG grounds LLM responses with retrieved documents."
+        ctx, label = sp.retrieve_relevant_context_with_meta(short_doc, "RAG")
+        self.assertEqual(label, sp.FULL_CONTEXT_LABEL)
+        self.assertEqual(ctx, short_doc)
+
+    def test_tfidf_chunk_scoring_matches_keywords(self) -> None:
+        chunks = [f"## Section {i}\nKeyword_{i} explained clearly." for i in range(12)]
+        ctx = sp._fallback_retrieve_chunks(chunks, "Keyword_10", top_k=3)
+        self.assertIn("Keyword_10", ctx)
+
+
+class TestDocumentPhotosAndBundledPDFs(unittest.TestCase):
+    def test_detect_document_mime(self) -> None:
+        self.assertEqual(sp.detect_document_mime("notes.pdf"), "application/pdf")
+        self.assertEqual(sp.detect_document_mime("whiteboard.PNG"), "image/png")
+        self.assertEqual(sp.detect_document_mime("handwritten.jpg"), "image/jpeg")
+        self.assertEqual(sp.detect_document_mime("page2.jpeg"), "image/jpeg")
+        with self.assertRaises(ValueError):
+            sp.detect_document_mime("notes.docx")
+
+    def test_bundled_pdfs_discovered(self) -> None:
+        pdfs = sample_data.discover_bundled_pdfs()
+        self.assertGreaterEqual(len(pdfs), 2)
+        names = [p.name for p in pdfs]
+        self.assertIn("rag_and_vector_search.pdf", names)
+        self.assertIn("dbms_and_sql_internals.pdf", names)
+        for p in pdfs:
+            self.assertTrue(p.read_bytes().startswith(b"%PDF-1.4"))
+            self.assertIsNotNone(sample_data.get_fallback_markdown_for_pdf(p.name))
+
+
+class TestCertificateAndLauncher(unittest.TestCase):
+    def test_certificate_svg_and_html_valid_and_escaped(self) -> None:
+        svg = sp.generate_certificate_svg(
+            learner_name="Sri <Test>",
+            study_document="rag_and_vector_search.pdf",
+            language_name="Telugu (తెలుగు)",
+            avg_readiness=88,
+            avg_accuracy=91,
+            mastery_tier=sp.compute_mastery_tier(88),
+            date_str="December 26, 2026",
+        )
+        self.assertIn("<svg", svg)
+        self.assertIn("</svg>", svg)
+        self.assertNotIn("<foreignObject", svg)
+        self.assertIn('font-family="Arial, Helvetica, sans-serif"', svg)
+        self.assertIn("Sri &lt;Test&gt;", svg)
+        self.assertIn("88%", svg)
+        self.assertIn("91%", svg)
+        self.assertIn("December 26, 2026", svg)
+        self.assertIn("Interview Distinction", svg)
+
+        html_doc = sp.generate_certificate_html(
+            learner_name="Sri",
+            study_document="notes.pdf",
+            language_name="Tamil",
+            avg_readiness=78,
+            avg_accuracy=80,
+            mastery_tier=sp.compute_mastery_tier(78),
+        )
+        self.assertIn("<!DOCTYPE html>", html_doc)
+        self.assertIn("window.print()", html_doc)
+
+    def test_launcher_bat_generator(self) -> None:
+        bat = sp.generate_launcher_bat("https://sriprep.streamlit.app")
+        self.assertIn("@echo off", bat)
+        self.assertIn("--app=", bat)
+        self.assertIn("https://sriprep.streamlit.app", bat)
+        fallback = sp.generate_launcher_bat("javascript:alert(1)")
+        self.assertIn("http://localhost:8501", fallback)
+
+
+class TestLoginGateAndSafeAnalytics(unittest.TestCase):
+    def test_evaluate_login_state_all_branches(self) -> None:
+        logged_in_user = SimpleNamespace(is_logged_in=True, name="Sri", email="sri@example.com")
+        logged_out_user = SimpleNamespace(is_logged_in=False)
+
+        self.assertEqual(
+            sp.evaluate_login_state(logged_in_user, has_auth_config=True, dev_bypass_env="0"),
+            "logged_in",
+        )
+        self.assertEqual(
+            sp.evaluate_login_state(logged_out_user, has_auth_config=True, dev_bypass_env="1"),
+            "login_required",
+        )
+        self.assertEqual(
+            sp.evaluate_login_state(logged_out_user, has_auth_config=False, dev_bypass_env="1"),
+            "dev_bypass",
+        )
+        self.assertEqual(
+            sp.evaluate_login_state(logged_out_user, has_auth_config=False, dev_bypass_env="0"),
+            "login_required",
+        )
+
+    def test_auth_config_placeholder_and_real_detection(self) -> None:
+        self.assertFalse(sp.is_valid_auth_config(None))
+        self.assertFalse(sp.is_valid_auth_config({}))
+        self.assertFalse(
+            sp.is_valid_auth_config(
+                {
+                    "client_id": "<paste-google-client-id>",
+                    "client_secret": "<paste-google-client-secret>",
+                }
+            )
+        )
+        self.assertFalse(
+            sp.is_valid_auth_config(
+                {
+                    "client_id": "your_client_id",
+                    "client_secret": "real-secret-value",
+                }
+            )
+        )
+        self.assertTrue(
+            sp.is_valid_auth_config(
+                {
+                    "client_id": "123456789.apps.googleusercontent.com",
+                    "client_secret": "GOCSPX-realSecretExampleValue",
+                }
+            )
+        )
+
+    def test_admin_emails_case_insensitive_and_trimmed(self) -> None:
+        raw = "  Admin@Example.com , second@TEAM.org  "
+        self.assertTrue(sp.is_admin_email("admin@example.com", raw_admins=raw))
+        self.assertTrue(sp.is_admin_email("  SECOND@team.org ", raw_admins=raw))
+        self.assertFalse(sp.is_admin_email("guest@demo.local", raw_admins=raw))
+        self.assertFalse(sp.is_admin_email("", raw_admins=raw))
+
+    def test_safe_analytics_swallows_all_exceptions(self) -> None:
+        class BrokenTracker:
+            def init(self) -> None:
+                raise RuntimeError("init boom")
+
+            def identify(self, uid: str) -> None:
+                raise RuntimeError(f"identify boom {uid}")
+
+            def page(self, p: str) -> None:
+                raise RuntimeError(f"page boom {p}")
+
+            def event(self, name: str, props: dict) -> None:
+                raise RuntimeError(f"event boom {name}")
+
+        safe = sp.SafeAnalytics(tracker=BrokenTracker())
+        safe.init()
+        safe.identify("user@example.com")
+        safe.page("viva")
+        safe.event("sprint_started", {"language": "te-IN"})
+
+
+class TestJsonAndNormalization(unittest.TestCase):
+    def test_extract_json_variants(self) -> None:
+        self.assertEqual(sp._extract_json('{"topic": "RAG"}'), {"topic": "RAG"})
+        self.assertEqual(
+            sp._extract_json('```json\n{"topic": "Odia"}\n```'),
+            {"topic": "Odia"},
+        )
+        self.assertEqual(
+            sp._extract_json('Text [{"front": "Q", "back": "A"}] End'),
+            [{"front": "Q", "back": "A"}],
+        )
+        with self.assertRaises(ValueError):
+            sp._extract_json("")
+
+    def test_normalize_drill_and_flashcards(self) -> None:
+        drill = sp._normalize_drill_payload(
+            {
+                "topic": "B+ Tree",
+                "question": "Explain range scans",
+                "reference_points": ["P1", "P2", "P3", "P4"],
+                "keyterms": [f"K{i}" for i in range(25)] + ["k0"],
+            }
+        )
+        self.assertEqual(len(drill["reference_points"]), 3)
+        self.assertEqual(len(drill["keyterms"]), 20)
+        self.assertTrue(bool(drill["hint"]))
+
+        cards = sp._normalize_flashcards(
+            {"flashcards": [{"front": f"Q{i}", "back": f"A{i}", "tag": "T"} for i in range(7)]}
+        )
+        self.assertEqual(len(cards), 5)
+
+    def test_input_guards(self) -> None:
+        with self.assertRaises(ValueError):
+            sp.parse_study_pdf(b"")
+        with self.assertRaises(ValueError):
+            sp.generate_drill("", target_language="Kannada")
+        with self.assertRaises(ValueError):
+            sp.generate_flashcards("notes", model_id="sarvam-m")
+        with self.assertRaises(ValueError):
+            sp.generate_flashcards("notes", model_id="invalid-model")
+        with self.assertRaises(ValueError):
+            sp.transcribe_explanation(b"")
+        with self.assertRaises(ValueError):
+            sp.dictate_study_notes(b"")
+        with self.assertRaises(ValueError):
+            sp.evaluate_readiness("Q", ["A"], "   ")
+        with self.assertRaises(ValueError):
+            sp.synthesize_speech("   ")
+
+
+if __name__ == "__main__":
+    unittest.main()

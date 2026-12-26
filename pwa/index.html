@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#F05A1E" />
+  <meta name="description" content="SriPrep — Voice-first multilingual AI study and interview mentor across 14 Indian languages." />
+  <title>SriPrep — AI Study &amp; Interview Mentor</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0F172A;
+      color: #F8FAFC;
+    }
+    .bar {
+      height: 40px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(90deg, #1E293B, #0F172A);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      font-size: 13px;
+    }
+    .bar strong { color: #FB923C; }
+    .bar a {
+      color: #93C5FD;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    iframe {
+      width: 100%;
+      height: calc(100% - 40px);
+      border: 0;
+      display: block;
+      background: #FFFFFF;
+    }
+  </style>
+</head>
+<body>
+  <div class="bar">
+    <span><strong>SriPrep</strong> · 14 Indian Languages · Sarvam AI</span>
+    <a id="open-direct" href="https://sriprep.streamlit.app/" target="_blank" rel="noopener">Open in browser ↗</a>
+  </div>
+  <!-- Replace the URL below with your deployed Streamlit Community Cloud URL -->
+  <iframe
+    id="sriprep-frame"
+    src="https://sriprep.streamlit.app/?embedded=true"
+    allow="microphone; clipboard-read; clipboard-write"
+    title="SriPrep App"
+  ></iframe>
+  <script>
+    const params = new URLSearchParams(window.location.search);
+    const customUrl = params.get("url");
+    if (customUrl && /^https?:\/\//i.test(customUrl)) {
+      const frame = document.getElementById("sriprep-frame");
+      const link = document.getElementById("open-direct");
+      frame.src = customUrl.includes("embedded=true")
+        ? customUrl
+        : customUrl + (customUrl.includes("?") ? "&" : "?") + "embedded=true";
+      link.href = customUrl;
+    }
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>

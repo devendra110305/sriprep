@@ -1,0 +1,1804 @@
+"""SriPrep — Flagship 14-language Sarvam AI study & interview mentor."""
+
+from __future__ import annotations
+
+import hashlib
+import html
+import logging
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+import streamlit as st
+import streamlit.components.v1 as components
+
+from sample_data import (
+    discover_bundled_pdfs,
+    get_fallback_markdown_for_pdf,
+    get_sample_pack,
+    get_sample_pack_names,
+)
+from sarvam_pipeline import (
+    BULBUL_SPEAKERS,
+    FLASHCARD_MODELS,
+    FULL_CONTEXT_CHAR_LIMIT,
+    FULL_CONTEXT_LABEL,
+    LANGUAGES,
+    LANGUAGE_CODE_TO_NAME,
+    LANGUAGE_DISPLAY,
+    PINNED_LANGUAGES,
+    SARVAM_FLASHCARD_MODEL_IDS,
+    SARVAM_PRODUCTS,
+    SMART_CHUNKING_LABEL,
+    TTS_MODELS,
+    MissingAPIKeyError,
+    build_session_report,
+    compute_mastery_tier,
+    create_analytics_tracker,
+    detect_document_mime,
+    detect_text_language,
+    dictate_study_notes_with_source,
+    evaluate_login_state,
+    evaluate_readiness,
+    format_language_label,
+    format_routing_label,
+    generate_certificate_html,
+    generate_certificate_svg,
+    generate_drill,
+    generate_flashcards,
+    generate_launcher_bat,
+    generate_spoken_feedback,
+    get_admin_emails,
+    get_language_meta,
+    get_public_app_url,
+    has_api_key,
+    has_auth_secrets,
+    is_admin_email,
+    parse_study_document,
+    resolve_translation_model,
+    set_api_key_override,
+    synthesize_speech_with_meta,
+    transcribe_explanation,
+    translate_text,
+    transliterate_to_roman,
+)
+
+logger = logging.getLogger("sriprep.app")
+
+st.set_page_config(
+    page_title="SriPrep — AI Study & Interview Mentor",
+    page_icon="🎓",
+    layout="wide",
+    initial_sidebar_state="expanded",
+)
+
+# Optional st_yled Bauhaus theme layer (never blocks app startup if unavailable)
+try:
+    import st_yled
+
+    st_yled.init(theme="bauhaus")
+except Exception as _st_yled_exc:
+    logger.debug("st_yled init skipped: %s", _st_yled_exc)
+
+# Cache ONLY the SQLiteBackend (no widgets) so streamlit-fyr CookieManager runs outside cache.
+@st.cache_resource
+def _get_analytics_backend(db_path: str = "sriprep_telemetry.db"):
+    try:
+        from streamlit_fyr import SQLiteBackend
+
+        return SQLiteBackend(db_path)
+    except Exception as exc:
+        logger.debug("SQLiteBackend unavailable: %s", exc)
+        return None
+
+
+analytics = create_analytics_tracker(
+    db_path="sriprep_telemetry.db",
+    backend=_get_analytics_backend(),
+    auto_init=True,
+)
+
+PRODUCT_META: dict[str, tuple[str, str]] = {
+    "doc_ai": ("📄", "PDF / Photo → MD"),
+    "sarvam_105b": ("🧠", "Drills & Flashcards"),
+    "saaras": ("🎙️", "Codemix STT"),
+    "dictate": ("📝", "Voice → Bullets"),
+    "mayura": ("🌐", "Translate & Roman"),
+    "prism": ("📊", "Readiness Routing"),
+    "bulbul": ("🔊", "Bulbul TTS"),
+}
+
+# ---------------------------------------------------------------------------
+# Flagship CSS (Light & Dark Friendly + Indic Fonts)
+# ---------------------------------------------------------------------------
+
+st.markdown(
+    """
+    <style>
+      @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Sans+Telugu:wght@400;600;700&family=Noto+Sans+Tamil:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&family=Noto+Sans+Kannada:wght@400;600;700&family=Noto+Sans+Malayalam:wght@400;600;700&family=Noto+Sans+Bengali:wght@400;600;700&family=Noto+Sans+Gujarati:wght@400;600;700&family=Noto+Sans+Gurmukhi:wght@400;600;700&family=Noto+Sans+Oriya:wght@400;600;700&family=Noto+Nastaliq+Urdu:wght@400;600&display=swap');
+
+      html, body, [class*="css"] {
+        font-family: 'Plus Jakarta Sans', 'Noto Sans Telugu', 'Noto Sans Tamil',
+                     'Noto Sans Devanagari', 'Noto Sans Kannada', 'Noto Sans Malayalam',
+                     'Noto Sans Bengali', 'Noto Sans Gujarati', 'Noto Sans Gurmukhi',
+                     'Noto Sans Oriya', 'Noto Nastaliq Urdu', sans-serif !important;
+      }
+      .block-container { padding-top: 1.25rem !important; padding-bottom: 2.5rem !important; max-width: 1240px; }
+      footer { visibility: hidden; height: 0; }
+
+      @keyframes sri-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(240, 90, 30, 0.55); }
+        50%      { box-shadow: 0 0 0 5px rgba(240, 90, 30, 0.0); }
+      }
+
+      /* Branded Hero */
+      .sri-hero-box {
+        border-radius: 1.2rem;
+        padding: 1.25rem 1.55rem 1.15rem 1.55rem;
+        margin-bottom: 0.85rem;
+        border: 1px solid rgba(240, 90, 30, 0.22);
+        background:
+          radial-gradient(circle at 92% 18%, rgba(99, 102, 241, 0.16), transparent 44%),
+          radial-gradient(circle at 8% 85%, rgba(240, 90, 30, 0.16), transparent 46%),
+          linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(128, 128, 128, 0.04));
+        box-shadow: 0 10px 30px -18px rgba(15, 23, 42, 0.28);
+      }
+      .sri-hero-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.8rem; }
+      .sri-brand { display: flex; align-items: center; gap: 0.85rem; }
+      .sri-logo-badge {
+        width: 48px; height: 48px; border-radius: 0.9rem;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 1.5rem; color: #FFFFFF; flex-shrink: 0;
+        background: linear-gradient(135deg, #F05A1E 0%, #FB923C 55%, #6366F1 100%);
+        box-shadow: 0 8px 20px -8px rgba(240, 90, 30, 0.65);
+      }
+      .sri-title { font-size: 2rem; font-weight: 800; letter-spacing: -0.03em; margin: 0; line-height: 1.05; color: #2c3e50; }
+      .sri-grad { background: linear-gradient(90deg, #F05A1E 0%, #EC4899 52%, #6366F1 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+      .sri-tagline { font-size: 0.92rem; opacity: 0.82; margin: 0.24rem 0 0 0; }
+      .sri-badge {
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        padding: 0.26rem 0.7rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+        border: 1px solid rgba(240, 90, 30, 0.30); background: rgba(240, 90, 30, 0.10); color: #F05A1E;
+      }
+      .sri-badge-indigo { border-color: rgba(99, 102, 241, 0.32); background: rgba(99, 102, 241, 0.10); color: #6366F1; }
+      .sri-badge-green { border-color: rgba(22, 163, 74, 0.32); background: rgba(22, 163, 74, 0.11); color: #16A34A; }
+
+      .sri-engine-bar { display: flex; flex-wrap: wrap; gap: 0.38rem; margin-top: 0.88rem; }
+      .sri-pill {
+        display: inline-flex; align-items: center; gap: 0.35rem;
+        padding: 0.22rem 0.62rem; border-radius: 999px; font-size: 0.72rem; font-weight: 600;
+        border: 1px solid rgba(128, 128, 128, 0.24); background: rgba(128, 128, 128, 0.06); opacity: 0.66;
+      }
+      .sri-pill-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(128, 128, 128, 0.55); }
+      .sri-pill-lit {
+        border-color: rgba(240, 90, 30, 0.52); background: rgba(240, 90, 30, 0.12); color: #EA580C; opacity: 1;
+      }
+      .sri-pill-lit .sri-pill-dot { background: #F05A1E; animation: sri-pulse 2s infinite; }
+      .sri-pill-count { padding: 0.03rem 0.36rem; border-radius: 999px; background: #F05A1E; color: #FFFFFF; font-size: 0.67rem; font-weight: 700; }
+
+      /* Connected Stepper */
+      .sri-stepper {
+        display: flex; align-items: center; justify-content: space-between;
+        margin: 0.3rem 0 0.9rem 0; padding: 0.58rem 1rem; border-radius: 0.9rem;
+        border: 1px solid rgba(128, 128, 128, 0.20); background: rgba(128, 128, 128, 0.035);
+      }
+      .sri-node { display: flex; align-items: center; gap: 0.46rem; font-size: 0.8rem; font-weight: 600; opacity: 0.62; white-space: nowrap; }
+      .sri-node-circle {
+        width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+        font-size: 0.72rem; font-weight: 800; border: 2px solid rgba(128, 128, 128, 0.35);
+      }
+      .sri-node-done { color: #16A34A; opacity: 1; }
+      .sri-node-done .sri-node-circle { border-color: #16A34A; background: #16A34A; color: #FFFFFF; }
+      .sri-node-active { color: #F05A1E; opacity: 1; }
+      .sri-node-active .sri-node-circle { border-color: #F05A1E; background: rgba(240, 90, 30, 0.14); color: #F05A1E; box-shadow: 0 0 0 4px rgba(240, 90, 30, 0.14); }
+      .sri-connector { flex: 1; height: 2px; margin: 0 0.65rem; border-radius: 2px; background: rgba(128, 128, 128, 0.22); }
+      .sri-connector-done { background: linear-gradient(90deg, #16A34A, #22C55E); }
+
+      /* Sprint Tracker Cards */
+      .sri-sprint-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.65rem; margin: 0.6rem 0 0.9rem 0; }
+      .sri-sprint-card {
+        border-radius: 0.85rem; padding: 0.68rem 0.9rem; border: 1px solid rgba(128, 128, 128, 0.24);
+        background: rgba(128, 128, 128, 0.04); text-align: center;
+      }
+      .sri-sprint-active { border: 2px solid #F05A1E; background: rgba(240, 90, 30, 0.09); }
+      .sri-sprint-done { border: 2px solid #16A34A; background: rgba(22, 163, 74, 0.10); }
+
+      /* Chips & Cards */
+      .sri-chip {
+        display: inline-flex; align-items: center; gap: 0.28rem;
+        padding: 0.2rem 0.62rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700;
+        border: 1px solid rgba(128, 128, 128, 0.24); background: rgba(240, 90, 30, 0.09); color: #F05A1E;
+        margin-right: 0.35rem; margin-bottom: 0.2rem;
+      }
+      .sri-chip-muted { background: rgba(128, 128, 128, 0.10); color: inherit; }
+      .sri-chip-blue { background: rgba(37, 99, 235, 0.10); color: #2563EB; border-color: rgba(37, 99, 235, 0.28); }
+      .sri-chip-green { background: rgba(22, 163, 74, 0.11); color: #16A34A; border-color: rgba(22, 163, 74, 0.30); }
+      .sri-chip-amber { background: rgba(217, 119, 6, 0.11); color: #D97706; border-color: rgba(217, 119, 6, 0.32); }
+
+      .sri-card {
+        border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 1rem;
+        padding: 1.15rem 1.3rem; background: rgba(128, 128, 128, 0.035);
+        box-shadow: 0 6px 20px -14px rgba(15, 23, 42, 0.22); margin-bottom: 0.85rem;
+      }
+      .sri-qcard {
+        border: 1px solid rgba(128, 128, 128, 0.22); border-left: 5px solid #16A34A; border-radius: 1rem;
+        padding: 1.3rem 1.5rem; margin-bottom: 0.9rem;
+        background: radial-gradient(circle at 98% 8%, rgba(240, 90, 30, 0.08), transparent 40%), rgba(128, 128, 128, 0.035);
+        box-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.28);
+      }
+      .sri-qcard-amber { border-left-color: #D97706; }
+      .sri-qcard-blue  { border-left-color: #2563EB; }
+      .sri-qcard-green { border-left-color: #16A34A; }
+      .sri-question-text { font-size: 1.32rem; font-weight: 700; line-height: 1.62; margin: 0.6rem 0 0.18rem 0; }
+
+      .sri-welcome {
+        border: 1px solid rgba(240, 90, 30, 0.26); border-radius: 1.15rem; padding: 1.7rem 1.9rem;
+        background: radial-gradient(circle at 90% 20%, rgba(99, 102, 241, 0.12), transparent 45%),
+                    radial-gradient(circle at 12% 85%, rgba(240, 90, 30, 0.12), transparent 45%),
+                    rgba(128, 128, 128, 0.03);
+        margin-bottom: 1rem;
+      }
+
+      .sri-kpi-ring {
+        display: flex; align-items: center; gap: 0.85rem;
+        border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 1rem; padding: 0.88rem 0.98rem;
+        background: rgba(128, 128, 128, 0.035); height: 100%;
+      }
+      .sri-kpi {
+        display: flex; flex-direction: column; justify-content: center;
+        border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 1rem; padding: 0.92rem 1rem;
+        background: rgba(128, 128, 128, 0.035); height: 100%;
+      }
+      .sri-kpi-label { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.68; margin-bottom: 0.2rem; }
+      .sri-kpi-val { font-size: 1.38rem; font-weight: 800; line-height: 1.2; }
+      .sri-kpi-sub { font-size: 0.76rem; opacity: 0.74; margin-top: 0.2rem; }
+      .sri-mini-bar { width: 100%; height: 6px; border-radius: 999px; background: rgba(128, 128, 128, 0.18); margin-top: 0.45rem; overflow: hidden; }
+      .sri-mini-fill { height: 100%; border-radius: 999px; }
+
+      .sri-avatar {
+        display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px;
+        border-radius: 50%; font-size: 0.76rem; font-weight: 800; color: #FFFFFF;
+        background: linear-gradient(135deg, #F05A1E, #6366F1); margin-right: 0.42rem;
+      }
+      .sri-term {
+        display: inline-block; padding: 0.18rem 0.56rem; margin: 0.16rem 0.26rem 0.16rem 0;
+        border-radius: 0.48rem; font-size: 0.77rem; font-weight: 600;
+        border: 1px solid rgba(99, 102, 241, 0.26); background: rgba(99, 102, 241, 0.08); color: #4F46E5;
+      }
+
+      .sri-flashcard {
+        position: relative; border: 2px solid rgba(240, 90, 30, 0.34); border-radius: 1.2rem;
+        padding: 2.5rem 2rem; min-height: 215px; display: flex; flex-direction: column;
+        justify-content: center; align-items: center; text-align: center;
+        background: radial-gradient(circle at 12% 14%, rgba(240, 90, 30, 0.11), transparent 46%),
+                    radial-gradient(circle at 88% 88%, rgba(99, 102, 241, 0.08), transparent 45%),
+                    rgba(128, 128, 128, 0.025);
+        box-shadow: 0 18px 36px -22px rgba(240, 90, 30, 0.35); margin: 0.85rem 0 1rem 0;
+      }
+      .sri-flashcard-back {
+        border-color: rgba(22, 163, 74, 0.46);
+        background: radial-gradient(circle at 14% 16%, rgba(22, 163, 74, 0.13), transparent 48%),
+                    rgba(128, 128, 128, 0.025);
+        box-shadow: 0 18px 36px -22px rgba(22, 163, 74, 0.38);
+      }
+      .sri-fc-index { position: absolute; top: 1rem; right: 1.2rem; font-size: 0.74rem; font-weight: 800; opacity: 0.58; }
+      .sri-fc-side {
+        position: absolute; top: 1rem; left: 1.2rem; font-size: 0.72rem; font-weight: 800;
+        letter-spacing: 0.08em; padding: 0.18rem 0.58rem; border-radius: 999px;
+        background: rgba(240, 90, 30, 0.12); color: #F05A1E;
+      }
+      .sri-flashcard-back .sri-fc-side { background: rgba(22, 163, 74, 0.14); color: #16A34A; }
+
+      .sri-cert-frame {
+        border: 2px solid rgba(240, 90, 30, 0.42); border-radius: 1.2rem; padding: 1rem;
+        background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.92));
+        box-shadow: 0 18px 40px -20px rgba(15, 23, 42, 0.5); margin: 0.85rem 0;
+        text-align: center;
+      }
+      .sri-cert-frame svg { max-width: 100%; height: auto; border-radius: 0.85rem; }
+
+      .sri-mini-tile {
+        border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 0.85rem; padding: 0.82rem 0.96rem;
+        background: rgba(128, 128, 128, 0.035); height: 100%;
+      }
+      .sri-mini-tile-num { font-size: 0.71rem; font-weight: 800; color: #F05A1E; letter-spacing: 0.05em; text-transform: uppercase; }
+
+      .sri-tel-card { border: 1px solid rgba(128, 128, 128, 0.22); border-radius: 0.9rem; padding: 0.85rem 0.95rem; background: rgba(128, 128, 128, 0.035); margin-bottom: 0.65rem; }
+      .sri-tel-card-lit { border-color: rgba(240, 90, 30, 0.48); background: rgba(240, 90, 30, 0.065); }
+
+      .sri-side-brand {
+        padding: 0.72rem 0.88rem; border-radius: 0.85rem; margin-bottom: 0.72rem;
+        background: linear-gradient(135deg, rgba(240, 90, 30, 0.12), rgba(99, 102, 241, 0.10));
+        border: 1px solid rgba(240, 90, 30, 0.22);
+      }
+      .sri-status-pill { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.74rem; font-weight: 700; }
+      .sri-status-ok { background: rgba(22, 163, 74, 0.12); color: #16A34A; border: 1px solid rgba(22, 163, 74, 0.30); }
+      .sri-status-warn { background: rgba(217, 119, 6, 0.12); color: #D97706; border: 1px solid rgba(217, 119, 6, 0.30); }
+
+      .sri-login-card {
+        max-width: 520px; margin: 4.5rem auto; padding: 2.4rem 2.2rem; border-radius: 1.4rem;
+        border: 1px solid rgba(240, 90, 30, 0.28); text-align: center;
+        background: radial-gradient(circle at 85% 15%, rgba(99, 102, 241, 0.16), transparent 50%),
+                    radial-gradient(circle at 15% 85%, rgba(240, 90, 30, 0.15), transparent 50%),
+                    rgba(128, 128, 128, 0.04);
+        box-shadow: 0 24px 60px -28px rgba(15, 23, 42, 0.35);
+      }
+
+      div.stButton > button[kind="primary"] {
+        background: linear-gradient(135deg, #F05A1E 0%, #EA580C 60%, #D9480F 100%) !important;
+        border: none !important; border-radius: 0.7rem !important; font-weight: 700 !important;
+        box-shadow: 0 8px 18px -10px rgba(240, 90, 30, 0.7) !important;
+        transition: transform 0.15s ease, box-shadow 0.15s ease !important;
+      }
+      div.stButton > button[kind="primary"]:hover {
+        transform: translateY(-1px) !important;
+        box-shadow: 0 12px 24px -10px rgba(240, 90, 30, 0.85) !important;
+      }
+      div.stButton > button[kind="secondary"] { border-radius: 0.7rem !important; font-weight: 600 !important; }
+      button[data-baseweb="tab"] { font-weight: 700 !important; font-size: 0.91rem !important; padding: 0.62rem 0.95rem !important; }
+
+      @media (max-width: 768px) {
+        .sri-stepper { flex-wrap: wrap; gap: 0.45rem; }
+        .sri-connector { display: none; }
+        .sri-sprint-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+# ---------------------------------------------------------------------------
+# Optional Google OIDC Login (opens in Guest / Judge Demo mode by default)
+# ---------------------------------------------------------------------------
+
+def _get_current_user() -> tuple[str, str, bool, bool]:
+    """Return (display_name, email, is_real_login, auth_configured)."""
+    try:
+        user_obj = getattr(st, "user", None)
+    except Exception:
+        user_obj = None
+
+    auth_configured = has_auth_secrets()
+    state = evaluate_login_state(user_obj=user_obj, has_auth_config=auth_configured)
+
+    if state == "logged_in":
+        name = str(getattr(user_obj, "name", None) or "SriPrep Learner")
+        email = str(getattr(user_obj, "email", None) or "")
+        return name, email, True, auth_configured
+
+    return "Guest / Judge Demo", "guest@demo.local", False, auth_configured
+
+
+USER_NAME, USER_EMAIL, IS_OIDC_USER, AUTH_CONFIGURED = _get_current_user()
+
+if "analytics_identified" not in st.session_state:
+    analytics.identify(USER_EMAIL)
+    analytics.event("login", {"email": USER_EMAIL, "oidc": IS_OIDC_USER})
+    st.session_state["analytics_identified"] = True
+
+
+# ---------------------------------------------------------------------------
+# Install App Modal
+# ---------------------------------------------------------------------------
+
+def _render_install_content() -> None:
+    app_url = get_public_app_url()
+    bat_content = generate_launcher_bat(app_url)
+    st.markdown("#### 1. Standalone Desktop Window (1-Click `.bat`)")
+    st.caption(f"Opens **{app_url}** in Edge or Chrome chromeless `--app` window mode.")
+    st.download_button(
+        "⬇️ Download Launch_SriPrep_App.bat",
+        data=bat_content,
+        file_name="Launch_SriPrep_App.bat",
+        mime="application/octet-stream",
+        type="primary",
+        use_container_width=True,
+        key=f"dl_bat_{st.session_state.get('_install_key', 'main')}",
+    )
+    st.divider()
+    st.markdown("#### 2. Mobile / Desktop PWA (Installable Browser App)")
+    st.markdown(
+        "1. Open your deployed HTTPS SriPrep link (wrapped with `pwa/index.html`) in **Chrome** or **Edge**.\n"
+        "2. Click the **Install** icon in the address bar (or **Add to Home Screen** on Android)."
+    )
+    st.divider()
+    st.markdown("#### 3. Standalone Windows `.exe` Option")
+    st.code("pip install streamlit-desktop-app\nstreamlit-desktop-app build app.py --name SriPrep", language="powershell")
+    st.warning("Security note: **Never** bundle `SARVAM_API_KEY` or `.env` inside a distributed `.exe`. Users can enter their own key in the sidebar.")
+
+
+if hasattr(st, "dialog"):
+    @st.dialog("Install SriPrep App")
+    def _open_install_dialog() -> None:
+        _render_install_content()
+else:
+    def _open_install_dialog() -> None:
+        with st.expander("⬇️ Install SriPrep App", expanded=True):
+            _render_install_content()
+
+
+# ---------------------------------------------------------------------------
+# Client-Side 30-Second Countdown Timer
+# ---------------------------------------------------------------------------
+
+def _render_30s_timer(timer_id: str) -> None:
+    html_timer = f"""
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;
+                padding:8px 14px;border-radius:12px;border:1px solid rgba(128,128,128,0.28);
+                background:rgba(128,128,128,0.05);font-family:system-ui,sans-serif;">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <span id="t_{timer_id}" style="font-size:20px;font-weight:800;color:#F05A1E;min-width:46px;">30s</span>
+        <span style="font-size:12.5px;color:#475569;font-weight:600;">Saaras v4 elevator-pitch timer (≤30s limit)</span>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button id="start_{timer_id}" style="padding:5px 12px;border:0;border-radius:8px;background:#F05A1E;color:#fff;font-weight:700;cursor:pointer;">Start</button>
+        <button id="reset_{timer_id}" style="padding:5px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font-weight:600;cursor:pointer;">Reset</button>
+      </div>
+    </div>
+    <script>
+      (function() {{
+        let left = 30, id = null;
+        const disp = document.getElementById("t_{timer_id}");
+        const startBtn = document.getElementById("start_{timer_id}");
+        const resetBtn = document.getElementById("reset_{timer_id}");
+        function draw() {{
+          disp.textContent = left + "s";
+          disp.style.color = left <= 5 ? "#DC2626" : (left <= 10 ? "#D97706" : "#F05A1E");
+        }}
+        startBtn.onclick = function() {{
+          if (id) {{ clearInterval(id); id = null; startBtn.textContent = "Resume"; return; }}
+          if (left <= 0) left = 30;
+          startBtn.textContent = "Pause";
+          id = setInterval(function() {{
+            left -= 1; draw();
+            if (left <= 0) {{ clearInterval(id); id = null; startBtn.textContent = "Done!"; }}
+          }}, 1000);
+        }};
+        resetBtn.onclick = function() {{
+          if (id) {{ clearInterval(id); id = null; }}
+          left = 30; startBtn.textContent = "Start"; draw();
+        }};
+      }})();
+    </script>
+    """
+    components.html(html_timer, height=56)
+
+
+# ---------------------------------------------------------------------------
+# Caching (SHA-256 keyed Document AI parse cache)
+# ---------------------------------------------------------------------------
+
+@st.cache_data(show_spinner=False)
+def _cached_doc_ai_parse(file_bytes: bytes, filename: str, lang_code: str, sha256_hash: str) -> str:
+    _ = sha256_hash
+    return parse_study_document(file_bytes=file_bytes, filename=filename, language=lang_code)
+
+
+# ---------------------------------------------------------------------------
+# Session State & Helpers
+# ---------------------------------------------------------------------------
+
+def _empty_telemetry() -> dict[str, int]:
+    return {key: 0 for key, _ in SARVAM_PRODUCTS}
+
+
+def _bump_telemetry(product_key: str, count: int = 1) -> None:
+    st.session_state["telemetry"][product_key] = st.session_state["telemetry"].get(product_key, 0) + count
+
+
+def _init_state() -> None:
+    defaults: dict[str, Any] = {
+        "notes_markdown": "",
+        "source_name": "",
+        "source_hash": "",
+        "source_pdf_path": "",
+        "pdf_cache_by_hash": {},
+        "last_context_mode": FULL_CONTEXT_LABEL,
+        "last_uploaded_hash": "",
+        "current_drill": None,
+        "drill_id": 0,
+        "question_audio": None,
+        "question_audio_key": "",
+        "question_roman": None,
+        "show_question_roman": False,
+        "show_hint": False,
+        "current_result": None,
+        "feedback_roman": None,
+        "show_feedback_roman": False,
+        "detected_typed_lang": None,
+        "routing_mode": "normal",
+        "previous_topics": [],
+        "history": [],
+        "target_language": "Telugu",
+        "speaker": "shubh",
+        "tts_model": "bulbul:v4-flash",
+        "pace": 1.0,
+        "tier2_audio_lang": "English",
+        "learner_name": USER_NAME if IS_OIDC_USER else "SriPrep Learner",
+        "practice_mode": "Free Practice",
+        "sprint_results": [],
+        "sprint_active": False,
+        "sprint_done": False,
+        "sprint_celebrated": False,
+        "telemetry": _empty_telemetry(),
+        "flashcards": [],
+        "flashcard_model": "sarvam-105b",
+        "flashcard_index": 0,
+        "flashcard_flipped": False,
+        "flashcards_mastered": [],
+        "translated_notes": "",
+        "translated_notes_lang": "",
+        "translated_model_used": "",
+        "dictated_draft": "",
+        "dictated_engine": "",
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
+
+    if not st.session_state["notes_markdown"]:
+        bundled = discover_bundled_pdfs()
+        loaded = False
+        if bundled:
+            first_pdf = bundled[0]
+            fallback_md = get_fallback_markdown_for_pdf(first_pdf.name)
+            if fallback_md:
+                st.session_state["notes_markdown"] = fallback_md
+                st.session_state["source_name"] = first_pdf.name
+                st.session_state["source_hash"] = hashlib.sha256(fallback_md.encode("utf-8")).hexdigest()
+                st.session_state["source_pdf_path"] = str(first_pdf)
+                loaded = True
+        if not loaded:
+            pack_name = get_sample_pack_names()[0]
+            md = get_sample_pack(pack_name)
+            st.session_state["notes_markdown"] = md
+            st.session_state["source_name"] = f"Sample: {pack_name}"
+            st.session_state["source_hash"] = hashlib.sha256(md.encode("utf-8")).hexdigest()
+
+
+def _clear_active_drill() -> None:
+    st.session_state["current_drill"] = None
+    st.session_state["current_result"] = None
+    st.session_state["question_audio"] = None
+    st.session_state["question_audio_key"] = ""
+    st.session_state["question_roman"] = None
+    st.session_state["show_question_roman"] = False
+    st.session_state["show_hint"] = False
+    st.session_state["feedback_roman"] = None
+    st.session_state["show_feedback_roman"] = False
+    st.session_state["detected_typed_lang"] = None
+    st.session_state["routing_mode"] = "normal"
+    st.session_state["drill_id"] += 1
+
+
+def _reset_sprint() -> None:
+    st.session_state["sprint_results"] = []
+    st.session_state["sprint_active"] = False
+    st.session_state["sprint_done"] = False
+    st.session_state["sprint_celebrated"] = False
+
+
+def _reset_session() -> None:
+    st.session_state["previous_topics"] = []
+    st.session_state["history"] = []
+    st.session_state["telemetry"] = _empty_telemetry()
+    st.session_state["flashcards"] = []
+    st.session_state["flashcard_index"] = 0
+    st.session_state["flashcard_flipped"] = False
+    st.session_state["flashcards_mastered"] = []
+    st.session_state["translated_notes"] = ""
+    st.session_state["translated_notes_lang"] = ""
+    st.session_state["dictated_draft"] = ""
+    st.session_state["dictated_engine"] = ""
+    _reset_sprint()
+    _clear_active_drill()
+
+
+def _handle_api_error(action: str, exc: Exception) -> None:
+    if isinstance(exc, MissingAPIKeyError):
+        st.error(f"🔑 **API Key Missing:** {exc}")
+    elif isinstance(exc, TimeoutError):
+        st.error(f"⏱️ **{action} timed out:** {exc} Please retry with a smaller file.")
+    else:
+        st.error(f"⚠️ **{action} failed:** {exc}")
+
+
+def _compute_active_step() -> int:
+    if not st.session_state["notes_markdown"]:
+        return 1
+    if not st.session_state["current_drill"]:
+        return 2
+    if not st.session_state["current_result"]:
+        return 3
+    return 4
+
+
+def _score_color(pct: int) -> str:
+    return "#16A34A" if pct >= 70 else ("#D97706" if pct >= 45 else "#DC2626")
+
+
+def _radial_ring_svg(pct: int, color: str, size: int = 58) -> str:
+    r = 23
+    circ = 2 * 3.14159 * r
+    dash = circ * max(0, min(100, pct)) / 100.0
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 58 58" style="flex-shrink:0;">'
+        f'<circle cx="29" cy="29" r="{r}" fill="none" stroke="rgba(128,128,128,0.20)" stroke-width="6"/>'
+        f'<circle cx="29" cy="29" r="{r}" fill="none" stroke="{color}" stroke-width="6" '
+        f'stroke-linecap="round" stroke-dasharray="{dash:.1f} {circ:.1f}" transform="rotate(-90 29 29)"/>'
+        f'<text x="29" y="33" text-anchor="middle" font-size="13" font-weight="800" fill="{color}">{pct}%</text>'
+        f'</svg>'
+    )
+
+
+def _select_language(new_lang: str) -> None:
+    if new_lang != st.session_state["target_language"]:
+        st.session_state["target_language"] = new_lang
+        st.session_state["question_roman"] = None
+        st.session_state["feedback_roman"] = None
+        st.session_state["question_audio"] = None
+        st.session_state["question_audio_key"] = ""
+        meta = get_language_meta(new_lang)
+        analytics.event("language_selected", {"lang": meta["code"], "tier": meta["tier"]})
+
+
+def _start_drill(
+    routing_mode: str = "normal",
+    previous_question: str | None = None,
+    missing_context: str | None = None,
+    rerun: bool = True,
+) -> bool:
+    try:
+        with st.spinner(
+            f"Generating adaptive {st.session_state['target_language']} viva drill with Sarvam 105B..."
+        ):
+            drill = generate_drill(
+                notes_markdown=st.session_state["notes_markdown"],
+                target_language=st.session_state["target_language"],
+                previous_topics=st.session_state["previous_topics"],
+                routing_mode=routing_mode,
+                previous_question=previous_question,
+                missing_context=missing_context,
+            )
+        _bump_telemetry("sarvam_105b")
+        st.session_state["last_context_mode"] = drill.get("context_mode", FULL_CONTEXT_LABEL)
+        analytics.event(
+            "context_selected",
+            {
+                "doc_hash": (st.session_state["source_hash"] or "")[:12],
+                "mode": st.session_state["last_context_mode"],
+            },
+        )
+    except Exception as exc:
+        _handle_api_error("Drill generation", exc)
+        return False
+
+    st.session_state["current_drill"] = drill
+    st.session_state["current_result"] = None
+    st.session_state["question_audio"] = None
+    st.session_state["question_audio_key"] = ""
+    st.session_state["question_roman"] = None
+    st.session_state["show_question_roman"] = False
+    st.session_state["show_hint"] = False
+    st.session_state["feedback_roman"] = None
+    st.session_state["show_feedback_roman"] = False
+    st.session_state["detected_typed_lang"] = None
+    st.session_state["routing_mode"] = routing_mode
+    st.session_state["drill_id"] += 1
+    if drill["topic"] not in st.session_state["previous_topics"]:
+        st.session_state["previous_topics"].append(drill["topic"])
+    if rerun:
+        st.rerun()
+    return True
+
+
+def _load_bundled_pdf(pdf_path: Path, force_doc_ai: bool = False) -> None:
+    pdf_bytes = pdf_path.read_bytes()
+    pdf_hash = hashlib.sha256(pdf_bytes).hexdigest()
+    lang_code = get_language_meta(st.session_state["target_language"])["code"]
+
+    if not force_doc_ai:
+        md = st.session_state["pdf_cache_by_hash"].get(pdf_hash) or get_fallback_markdown_for_pdf(pdf_path.name) or ""
+        if md:
+            st.session_state["notes_markdown"] = md
+            st.session_state["source_name"] = pdf_path.name
+            st.session_state["source_hash"] = pdf_hash
+            st.session_state["source_pdf_path"] = str(pdf_path)
+            st.session_state["translated_notes"] = ""
+            st.session_state["flashcards"] = []
+            st.session_state["previous_topics"] = []
+            _reset_sprint()
+            _clear_active_drill()
+            return
+
+    try:
+        with st.spinner(f"Parsing '{pdf_path.name}' with Sarvam Document AI..."):
+            md = _cached_doc_ai_parse(pdf_bytes, pdf_path.name, lang_code, pdf_hash)
+        _bump_telemetry("doc_ai")
+        st.session_state["pdf_cache_by_hash"][pdf_hash] = md
+        st.session_state["notes_markdown"] = md
+        st.session_state["source_name"] = pdf_path.name
+        st.session_state["source_hash"] = pdf_hash
+        st.session_state["source_pdf_path"] = str(pdf_path)
+        st.session_state["translated_notes"] = ""
+        st.session_state["flashcards"] = []
+        st.session_state["previous_topics"] = []
+        _reset_sprint()
+        _clear_active_drill()
+        st.toast(f"Parsed '{pdf_path.name}' with Document AI!", icon="📄")
+    except Exception as exc:
+        _handle_api_error("Document AI PDF parsing", exc)
+
+
+# ---------------------------------------------------------------------------
+# Init + Hero Banner with Prominent Install App Button
+# ---------------------------------------------------------------------------
+
+_init_state()
+
+telemetry = st.session_state["telemetry"]
+lit_count = sum(1 for k, _ in SARVAM_PRODUCTS if telemetry.get(k, 0) > 0)
+pills_html = "".join(
+    (
+        f'<span class="sri-pill sri-pill-lit"><span class="sri-pill-dot"></span>'
+        f'{PRODUCT_META.get(k, ("⚡", ""))[0]} {html.escape(label)}'
+        f'<span class="sri-pill-count">{telemetry[k]}</span></span>'
+        if telemetry.get(k, 0) > 0
+        else f'<span class="sri-pill"><span class="sri-pill-dot"></span>'
+             f'{PRODUCT_META.get(k, ("⚡", ""))[0]} {html.escape(label)}</span>'
+    )
+    for k, label in SARVAM_PRODUCTS
+)
+
+hero_left, hero_right = st.columns([4.6, 1.5])
+with hero_left:
+    st.markdown(
+        f"""
+        <div class="sri-hero-box">
+          <div class="sri-hero-top">
+            <div class="sri-brand">
+              <div class="sri-logo-badge">🎓</div>
+              <div>
+                <h1 class="sri-title">Sri<span class="sri-grad">Prep</span></h1>
+                <p class="sri-tagline">
+                  Voice-first AI study &amp; interview mentor · <strong>14 Indian Languages</strong> · <strong>100% Sarvam-Native</strong>
+                </p>
+              </div>
+            </div>
+            <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+              <span class="sri-badge">⚡ {lit_count}/{len(SARVAM_PRODUCTS)} Engines</span>
+              <span class="sri-badge sri-badge-indigo">Resolution 04</span>
+            </div>
+          </div>
+          <div class="sri-engine-bar">{pills_html}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+with hero_right:
+    st.write("")
+    if st.button("⬇️ Install App", type="primary", use_container_width=True, key="hero_install_btn"):
+        st.session_state["_install_key"] = "hero"
+        _open_install_dialog()
+
+
+def _render_stepper(active_step: int) -> None:
+    labels = ["Notes Ready", "Viva Active", "Answer Captured", "Prism Scored"]
+    parts: list[str] = []
+    for idx, label in enumerate(labels, start=1):
+        cls, inner = (
+            ("sri-node sri-node-done", "✓") if idx < active_step
+            else (("sri-node sri-node-active", str(idx)) if idx == active_step else ("sri-node", str(idx)))
+        )
+        parts.append(f'<div class="{cls}"><span class="sri-node-circle">{inner}</span>{html.escape(label)}</div>')
+        if idx < len(labels):
+            conn = "sri-connector sri-connector-done" if idx < active_step else "sri-connector"
+            parts.append(f'<div class="{conn}"></div>')
+    st.markdown(f'<div class="sri-stepper">{"".join(parts)}</div>', unsafe_allow_html=True)
+
+
+_render_stepper(_compute_active_step())
+
+
+# ---------------------------------------------------------------------------
+# Sidebar
+# ---------------------------------------------------------------------------
+
+with st.sidebar:
+    api_ok = has_api_key()
+    status_html = (
+        '<span class="sri-status-pill sri-status-ok">● API Connected</span>'
+        if api_ok
+        else '<span class="sri-status-pill sri-status-warn">● Add SARVAM_API_KEY</span>'
+    )
+    user_line = f"{html.escape(USER_NAME)}"
+    if IS_OIDC_USER and USER_EMAIL:
+        user_line += f"<br/><span style='opacity:0.72; font-size:0.75rem;'>{html.escape(USER_EMAIL)}</span>"
+    elif not AUTH_CONFIGURED:
+        user_line = "Guest / Judge Demo<br/><span style='opacity:0.68; font-size:0.73rem;'>Google OAuth not configured yet</span>"
+    st.markdown(
+        f"""
+        <div class="sri-side-brand">
+          <div style="font-size:1.02rem; font-weight:800; margin-bottom:0.25rem;">🎓 SriPrep Studio</div>
+          <div style="font-size:0.82rem; margin-bottom:0.4rem;">{user_line}</div>
+          {status_html}
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if IS_OIDC_USER and hasattr(st, "logout"):
+        if st.button("Sign out", use_container_width=True, key="sidebar_logout"):
+            st.logout()
+    elif AUTH_CONFIGURED and hasattr(st, "login"):
+        if st.button("🔐 Sign in with Google", type="primary", use_container_width=True, key="sidebar_login"):
+            st.login()
+
+    # Prefill learner name once when transitioning into a signed-in Google session
+    if IS_OIDC_USER and st.session_state.get("learner_name") in ("", "SriPrep Learner"):
+        st.session_state["learner_name"] = USER_NAME
+
+    if not api_ok:
+        with st.expander("🔑 Advanced: Enter API Key", expanded=True):
+            override_val = st.text_input(
+                "SARVAM_API_KEY (runtime only)",
+                type="password",
+                placeholder="Paste your key here (never saved)",
+                key="runtime_api_key_input",
+            )
+            if override_val:
+                set_api_key_override(override_val)
+                st.success("Runtime key active!")
+                st.rerun()
+
+    st.session_state["learner_name"] = st.text_input(
+        "Learner Name (Certificate)",
+        value=st.session_state["learner_name"],
+        placeholder="SriPrep Learner",
+    )
+
+    st.divider()
+    st.markdown("#### 🌏 Language (14 Supported)")
+    p1, p2 = st.columns(2)
+    for idx, pname in enumerate(PINNED_LANGUAGES):
+        target_col = p1 if idx % 2 == 0 else p2
+        with target_col:
+            is_active = st.session_state["target_language"] == pname
+            if st.button(
+                pname,
+                key=f"pin_lang_{pname}",
+                type="primary" if is_active else "secondary",
+                use_container_width=True,
+            ):
+                _select_language(pname)
+                st.rerun()
+
+    all_lang_names = list(LANGUAGES.keys())
+    picked = st.selectbox(
+        "All 14 Indian Languages",
+        options=all_lang_names,
+        index=all_lang_names.index(st.session_state["target_language"]),
+        format_func=format_language_label,
+        help="Tier 1 (11) = Full Voice + Text. Tier 2 (3) = Voice Input + Formal Translate + DocAI.",
+    )
+    if picked != st.session_state["target_language"]:
+        _select_language(picked)
+        st.rerun()
+
+    lang_meta = get_language_meta(st.session_state["target_language"])
+    if lang_meta["tier"] == 1:
+        st.caption(f"🟢 {lang_meta['ui_hint']}")
+    else:
+        st.info(f"ℹ️ **Tier 2 ({lang_meta['code']}):** {lang_meta['ui_hint']}")
+        st.session_state["tier2_audio_lang"] = st.selectbox(
+            "Optional Feedback Audio Language",
+            options=["None (Text only)", "English", "Hindi"],
+            index=1,
+            key="tier2_audio_override",
+        )
+
+    vc1, vc2 = st.columns([1.2, 1])
+    with vc1:
+        st.session_state["speaker"] = st.selectbox(
+            "Mentor Voice",
+            options=list(BULBUL_SPEAKERS),
+            index=list(BULBUL_SPEAKERS).index(st.session_state["speaker"]),
+            format_func=lambda s: s.title(),
+        )
+    with vc2:
+        st.session_state["pace"] = st.slider("Pace", 0.85, 1.25, float(st.session_state["pace"]), 0.05)
+
+    st.session_state["tts_model"] = st.selectbox(
+        "TTS Engine",
+        options=list(TTS_MODELS),
+        index=list(TTS_MODELS).index(st.session_state["tts_model"]),
+        help="Defaults to bulbul:v4-flash (<250ms); auto-falls back to bulbul:v3 + shubh.",
+    )
+
+    st.divider()
+    st.markdown("#### 📂 Auto-Study Dropzone (PDF or Note Photo)")
+    uploaded_file = st.file_uploader(
+        "Drop PDF, PNG, JPG, or handwritten note photo",
+        type=["pdf", "png", "jpg", "jpeg"],
+        help="Automatically parsed via Sarvam Document AI (SHA-256 cached) on drop.",
+    )
+    if uploaded_file is not None:
+        raw_bytes = uploaded_file.getvalue()
+        file_hash = hashlib.sha256(raw_bytes).hexdigest()
+        if file_hash != st.session_state["last_uploaded_hash"]:
+            try:
+                mime = detect_document_mime(uploaded_file.name)
+                ftype = "pdf" if mime == "application/pdf" else "image"
+                analytics.event("pdf_uploaded", {"file_type": ftype, "size_bytes": len(raw_bytes)})
+                with st.spinner(f"Auto-parsing '{uploaded_file.name}' with Sarvam Document AI..."):
+                    parsed_md = _cached_doc_ai_parse(
+                        raw_bytes, uploaded_file.name, lang_meta["code"], file_hash
+                    )
+                _bump_telemetry("doc_ai")
+                st.session_state["pdf_cache_by_hash"][file_hash] = parsed_md
+                st.session_state["last_uploaded_hash"] = file_hash
+                st.session_state["notes_markdown"] = parsed_md
+                st.session_state["source_name"] = uploaded_file.name
+                st.session_state["source_hash"] = file_hash
+                st.session_state["source_pdf_path"] = ""
+                st.session_state["translated_notes"] = ""
+                st.session_state["flashcards"] = []
+                st.session_state["previous_topics"] = []
+                _reset_sprint()
+                _clear_active_drill()
+                st.toast(f"Auto-parsed '{uploaded_file.name}'!", icon="⚡")
+                _start_drill(routing_mode="normal", rerun=True)
+            except Exception as exc:
+                _handle_api_error("Auto-Study parsing", exc)
+
+    bundled_pdfs = discover_bundled_pdfs()
+    if bundled_pdfs:
+        pdf_map = {p.name: p for p in bundled_pdfs}
+        default_idx = list(pdf_map.keys()).index(st.session_state["source_name"]) if st.session_state["source_name"] in pdf_map else 0
+        sel_pdf = st.selectbox("Instant Library (`pdfs/`)", options=list(pdf_map.keys()), index=default_idx)
+        lc1, lc2 = st.columns(2)
+        with lc1:
+            if st.button("Load", use_container_width=True):
+                _load_bundled_pdf(pdf_map[sel_pdf], force_doc_ai=False)
+                st.rerun()
+        with lc2:
+            if st.button("Re-parse", use_container_width=True):
+                _load_bundled_pdf(pdf_map[sel_pdf], force_doc_ai=True)
+                st.rerun()
+
+    # Non-truncating Session Streak (compact stacked HTML row pills)
+    st.divider()
+    st.markdown("#### 🔥 Session Streak")
+    history: list[dict[str, Any]] = st.session_state["history"]
+    rounds_done = len(history)
+    avg_ready = round(sum(i["readiness_pct"] for i in history) / rounds_done) if rounds_done else 0
+    best_ready = max((i["readiness_pct"] for i in history), default=0)
+    avg_label = f"{avg_ready}%" if rounds_done else "—"
+    best_label = f"{best_ready}%" if rounds_done else "—"
+    avg_color = _score_color(avg_ready) if rounds_done else "inherit"
+    best_color = _score_color(best_ready) if rounds_done else "inherit"
+
+    st.markdown(
+        f"""
+        <div style="display:flex; flex-direction:column; gap:0.42rem; margin:0.35rem 0 0.75rem 0;">
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:0.46rem 0.76rem; border-radius:0.65rem; border:1px solid rgba(128,128,128,0.22); background:rgba(128,128,128,0.05);">
+            <span style="font-size:0.84rem; font-weight:600; opacity:0.82;">Rounds</span>
+            <span style="font-size:1.06rem; font-weight:800;">{rounds_done}</span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:0.46rem 0.76rem; border-radius:0.65rem; border:1px solid rgba(128,128,128,0.22); background:rgba(128,128,128,0.05);">
+            <span style="font-size:0.84rem; font-weight:600; opacity:0.82;">Avg Readiness</span>
+            <span style="font-size:1.06rem; font-weight:800; color:{avg_color};">{avg_label}</span>
+          </div>
+          <div style="display:flex; align-items:center; justify-content:space-between; padding:0.46rem 0.76rem; border-radius:0.65rem; border:1px solid rgba(128,128,128,0.22); background:rgba(128,128,128,0.05);">
+            <span style="font-size:0.84rem; font-weight:600; opacity:0.82;">Best Score</span>
+            <span style="font-size:1.06rem; font-weight:800; color:{best_color};">{best_label}</span>
+          </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    if st.button("Reset Session", use_container_width=True):
+        _reset_session()
+        st.rerun()
+
+
+# Active Notes + Context Mode Badge
+notes_len = len(st.session_state["notes_markdown"])
+active_context_badge = (
+    SMART_CHUNKING_LABEL if notes_len > FULL_CONTEXT_CHAR_LIMIT else FULL_CONTEXT_LABEL
+)
+ctx_badge_cls = "sri-badge-indigo" if notes_len > FULL_CONTEXT_CHAR_LIMIT else "sri-badge-green"
+st.markdown(
+    f'<div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap; margin-bottom:0.3rem;">'
+    f'<span class="sri-badge {ctx_badge_cls}">{html.escape(active_context_badge)}</span>'
+    f'<span style="font-size:0.84rem; opacity:0.78;"><strong>{html.escape(st.session_state["source_name"])}</strong> ({notes_len:,} chars)</span>'
+    f'</div>',
+    unsafe_allow_html=True,
+)
+with st.expander("📖 Preview Active Study Notes", expanded=False):
+    st.markdown(st.session_state["notes_markdown"])
+
+
+# ---------------------------------------------------------------------------
+# Tabs (Admin tab shown ONLY if logged-in email is in ADMIN_EMAILS)
+# ---------------------------------------------------------------------------
+
+is_admin = bool(IS_OIDC_USER and is_admin_email(USER_EMAIL))
+
+tab_titles = [
+    "🎙️ Live Voice Viva",
+    "🃏 Flashcards & Bilingual Notes",
+    "🗣️ Voice-to-Notes Studio",
+    "📊 Mastery & Export",
+]
+if is_admin:
+    tab_titles.append("📊 Admin Analytics")
+
+tabs = st.tabs(tab_titles)
+tab_viva, tab_cards, tab_dictate, tab_analytics = tabs[:4]
+tab_admin = tabs[4] if is_admin else None
+
+active_lang = st.session_state["target_language"]
+active_meta = get_language_meta(active_lang)
+active_lang_code = active_meta["code"]
+roman_label = active_meta["roman_label"]
+
+
+# =========================== TAB 1: LIVE VOICE VIVA =========================
+with tab_viva:
+    analytics.page("live_voice_viva")
+
+    # Practice Mode Toggle
+    mode_choice = st.radio(
+        "Session Mode",
+        options=["Free Practice", "🏆 3-Round Readiness Sprint"],
+        index=0 if st.session_state["practice_mode"] == "Free Practice" else 1,
+        horizontal=True,
+        key="practice_mode_radio",
+    )
+    if mode_choice != st.session_state["practice_mode"]:
+        st.session_state["practice_mode"] = mode_choice
+        if mode_choice.startswith("🏆"):
+            _reset_sprint()
+            st.session_state["sprint_active"] = True
+            analytics.event("sprint_started", {"language": active_lang_code})
+        st.rerun()
+
+    is_sprint = st.session_state["practice_mode"].startswith("🏆")
+    sprint_results: list[dict[str, Any]] = st.session_state["sprint_results"]
+
+    # Sprint Progress Tracker
+    if is_sprint:
+        done_n = len(sprint_results)
+        card_html = []
+        for r_idx in range(1, 4):
+            if r_idx <= done_n:
+                sc = sprint_results[r_idx - 1]["readiness_pct"]
+                cls = "sri-sprint-card sri-sprint-done"
+                sub = f"✓ Completed · {sc}%"
+            elif r_idx == done_n + 1 and done_n < 3:
+                cls = "sri-sprint-card sri-sprint-active"
+                sub = "● Active Round"
+            else:
+                cls = "sri-sprint-card"
+                sub = "○ Pending"
+            card_html.append(
+                f'<div class="{cls}"><div style="font-weight:800;">Round {r_idx}/3</div>'
+                f'<div style="font-size:0.8rem; opacity:0.82;">{sub}</div></div>'
+            )
+        st.markdown(f'<div class="sri-sprint-grid">{"".join(card_html)}</div>', unsafe_allow_html=True)
+
+    # Render Readiness Certificate after completing Round 3
+    if is_sprint and st.session_state["sprint_done"] and len(sprint_results) >= 3:
+        avg_r = round(sum(i["readiness_pct"] for i in sprint_results[:3]) / 3)
+        avg_a = round(sum(i["accuracy_prob"] for i in sprint_results[:3]) / 3)
+        tier = compute_mastery_tier(avg_r)
+
+        if not st.session_state["sprint_celebrated"]:
+            st.session_state["sprint_celebrated"] = True
+            analytics.event("sprint_completed", {"avg_score": avg_r, "language": active_lang_code})
+            if avg_r >= 75:
+                st.balloons()
+                st.toast("Sprint complete — Interview Ready! 🎉", icon="🏆")
+
+        cert_svg = generate_certificate_svg(
+            learner_name=st.session_state["learner_name"],
+            study_document=st.session_state["source_name"],
+            language_name=LANGUAGE_DISPLAY[active_lang],
+            avg_readiness=avg_r,
+            avg_accuracy=avg_a,
+            mastery_tier=tier,
+        )
+        cert_html = generate_certificate_html(
+            learner_name=st.session_state["learner_name"],
+            study_document=st.session_state["source_name"],
+            language_name=LANGUAGE_DISPLAY[active_lang],
+            avg_readiness=avg_r,
+            avg_accuracy=avg_a,
+            mastery_tier=tier,
+        )
+        report_md = build_session_report(
+            history=sprint_results[:3],
+            source_name=st.session_state["source_name"],
+            target_language=active_lang,
+            speaker=st.session_state["speaker"],
+            telemetry=st.session_state["telemetry"],
+            learner_name=st.session_state["learner_name"],
+        )
+
+        st.markdown("### 🏆 Your SriPrep Readiness Certificate")
+        st.markdown(f'<div class="sri-cert-frame">{cert_svg}</div>', unsafe_allow_html=True)
+
+        cc1, cc2, cc3, cc4 = st.columns(4)
+        with cc1:
+            if st.download_button(
+                "📄 Certificate (.svg)",
+                data=cert_svg,
+                file_name="sriprep_readiness_certificate.svg",
+                mime="image/svg+xml",
+                type="primary",
+                use_container_width=True,
+            ):
+                analytics.event("certificate_downloaded", {"format": "svg"})
+        with cc2:
+            if st.download_button(
+                "🖨️ Printable Card (.html)",
+                data=cert_html,
+                file_name="sriprep_readiness_certificate.html",
+                mime="text/html",
+                use_container_width=True,
+            ):
+                analytics.event("certificate_downloaded", {"format": "html"})
+        with cc3:
+            if st.download_button(
+                "📝 Study Report (.md)",
+                data=report_md,
+                file_name="sriprep_sprint_report.md",
+                mime="text/markdown",
+                use_container_width=True,
+            ):
+                analytics.event("certificate_downloaded", {"format": "md"})
+        with cc4:
+            if st.button("🔁 New 3-Round Sprint", use_container_width=True):
+                _reset_sprint()
+                st.session_state["sprint_active"] = True
+                analytics.event("sprint_started", {"language": active_lang_code})
+                _start_drill(routing_mode="normal")
+        st.divider()
+
+    drill = st.session_state["current_drill"]
+
+    if drill is None:
+        st.markdown(
+            f"""
+            <div class="sri-welcome">
+              <div class="sri-badge" style="margin-bottom:0.55rem;">✨ 1-Click Launch</div>
+              <h2 style="margin:0 0 0.4rem 0; font-weight:800;">
+                Start your {html.escape(LANGUAGE_DISPLAY[active_lang])} Viva
+              </h2>
+              <p style="opacity:0.86; font-size:0.96rem; margin:0 0 0.85rem 0; max-width:740px;">
+                Practicing from <strong>{html.escape(st.session_state['source_name'])}</strong>.
+                Smart Chunking feeds the best context into <strong>Sarvam 105B</strong>,
+                boosts <strong>Saaras v4</strong> STT with keyterms, and scores readiness via <strong>Sarvam Prism</strong>.
+              </p>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        btn_lbl = "🏆 Start Sprint Round 1/3" if is_sprint else "🚀 Start First Viva Drill"
+        if st.button(btn_lbl, type="primary"):
+            if is_sprint and not st.session_state["sprint_active"]:
+                st.session_state["sprint_active"] = True
+                analytics.event("sprint_started", {"language": active_lang_code})
+            _start_drill(routing_mode="normal")
+    else:
+        mode_badge, _ = format_routing_label(st.session_state["routing_mode"])
+        mode_cls = (
+            "sri-chip sri-chip-amber" if st.session_state["routing_mode"] == "reteach_basics"
+            else ("sri-chip sri-chip-blue" if st.session_state["routing_mode"] == "ask_followup" else "sri-chip sri-chip-green")
+        )
+        qcard_cls = (
+            "sri-qcard sri-qcard-amber" if st.session_state["routing_mode"] == "reteach_basics"
+            else ("sri-qcard sri-qcard-blue" if st.session_state["routing_mode"] == "ask_followup" else "sri-qcard sri-qcard-green")
+        )
+        displayed_question = (
+            st.session_state["question_roman"]
+            if (st.session_state["show_question_roman"] and active_meta["supports_transliterate"] and st.session_state["question_roman"])
+            else drill["question"]
+        )
+        script_tag = roman_label if (st.session_state["show_question_roman"] and active_meta["supports_transliterate"]) else active_lang
+        st.markdown(
+            f"""
+            <div class="{qcard_cls}">
+              <div>
+                <span class="sri-chip sri-chip-muted">📌 {html.escape(drill['topic'])}</span>
+                <span class="{mode_cls}">{html.escape(mode_badge)}</span>
+                <span class="sri-chip sri-chip-muted">{html.escape(script_tag)} · {html.escape(active_lang_code)}</span>
+              </div>
+              <div class="sri-question-text">{html.escape(displayed_question)}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        # 3 Interactive Question Action Buttons (capability-aware!)
+        qa1, qa2, qa3 = st.columns(3)
+        with qa1:
+            if st.button(
+                "🔊 Hear Question (Bulbul)" if active_meta["supports_tts"] else "🔇 TTS Unavailable (Tier 2)",
+                use_container_width=True,
+                disabled=not active_meta["supports_tts"],
+            ):
+                q_key = f"{st.session_state['drill_id']}_{active_lang_code}_{st.session_state['speaker']}_{st.session_state['tts_model']}_{st.session_state['pace']}"
+                if st.session_state["question_audio_key"] != q_key:
+                    try:
+                        with st.spinner(f"Synthesizing with {st.session_state['tts_model']}..."):
+                            audio_q, used_engine = synthesize_speech_with_meta(
+                                text=drill["question"],
+                                language_code=active_lang_code,
+                                speaker=st.session_state["speaker"],
+                                pace=st.session_state["pace"],
+                                model=st.session_state["tts_model"],
+                            )
+                        st.session_state["question_audio"] = audio_q
+                        st.session_state["question_audio_key"] = q_key
+                        _bump_telemetry("bulbul")
+                        analytics.event("tts_played", {"engine": used_engine, "language": active_lang_code})
+                    except Exception as exc:
+                        _handle_api_error("Question TTS", exc)
+
+        with qa2:
+            if active_meta["supports_transliterate"]:
+                tl_lbl = f"🔤 Native {active_lang}" if st.session_state["show_question_roman"] else f"🔤 Show {roman_label}"
+            else:
+                tl_lbl = "🔤 Roman Toggle N/A"
+            if st.button(tl_lbl, use_container_width=True, disabled=not active_meta["supports_transliterate"]):
+                if not st.session_state["show_question_roman"]:
+                    if not st.session_state["question_roman"]:
+                        try:
+                            with st.spinner(f"Transliterating to {roman_label}..."):
+                                st.session_state["question_roman"] = transliterate_to_roman(drill["question"], active_lang_code)
+                            _bump_telemetry("mayura")
+                        except Exception as exc:
+                            _handle_api_error("Transliteration", exc)
+                    if st.session_state["question_roman"]:
+                        st.session_state["show_question_roman"] = True
+                else:
+                    st.session_state["show_question_roman"] = False
+                st.rerun()
+
+        with qa3:
+            if st.button("🙈 Hide Hint" if st.session_state["show_hint"] else "💡 Show Hint", use_container_width=True):
+                st.session_state["show_hint"] = not st.session_state["show_hint"]
+                st.rerun()
+
+        if st.session_state["question_audio"]:
+            st.audio(st.session_state["question_audio"], format="audio/wav")
+
+        if st.session_state["show_hint"] and drill.get("hint"):
+            st.info(f"**Mentor Hint:** {drill['hint']}", icon="💡")
+
+        if drill.get("keyterms"):
+            with st.expander(f"🔎 Saaras v4 Boosted Keyterms ({len(drill['keyterms'])})", expanded=False):
+                st.markdown("".join(f'<span class="sri-term">{html.escape(t)}</span>' for t in drill["keyterms"]), unsafe_allow_html=True)
+
+        # Answer Studio with Client-Side 30s Countdown Timer
+        drill_id = st.session_state["drill_id"]
+        st.markdown("#### 🎙️ Answer Studio")
+        _render_30s_timer(f"d{drill_id}")
+
+        audio_input = st.audio_input("Record your explanation (≤30 sec · code-mixing encouraged)", key=f"audio_ans_{drill_id}")
+
+        with st.expander("⌨️ Prefer typing? Answer box with live language detection", expanded=False):
+            typed_answer = st.text_area(
+                "Typed explanation",
+                placeholder="Type your answer in any of the 14 Indian languages or code-mixed text...",
+                height=100,
+                key=f"typed_ans_{drill_id}",
+                label_visibility="collapsed",
+            )
+            dc1, dc2 = st.columns([1, 2])
+            with dc1:
+                if st.button("Detect Language", key=f"det_lang_{drill_id}", use_container_width=True):
+                    if (typed_answer or "").strip():
+                        try:
+                            lc, sc = detect_text_language(typed_answer)
+                            st.session_state["detected_typed_lang"] = (lc, sc)
+                            _bump_telemetry("mayura")
+                        except Exception as exc:
+                            _handle_api_error("Language detection", exc)
+            with dc2:
+                if st.session_state["detected_typed_lang"]:
+                    lc, sc = st.session_state["detected_typed_lang"]
+                    pretty = LANGUAGE_CODE_TO_NAME.get(lc, lc)
+                    st.markdown(f'<span class="sri-chip sri-chip-blue">Detected: {html.escape(pretty)} ({html.escape(lc)} · {html.escape(sc)})</span>', unsafe_allow_html=True)
+
+        b1, b2 = st.columns([2.2, 1])
+        with b1:
+            eval_btn = st.button("🧠 Evaluate My Explanation", type="primary", use_container_width=True, key=f"eval_btn_{drill_id}")
+        with b2:
+            if st.button("Skip → New Topic", use_container_width=True, key=f"skip_btn_{drill_id}"):
+                _start_drill(routing_mode="advance_topic")
+
+        if eval_btn:
+            has_audio = audio_input is not None
+            clean_typed = (typed_answer or "").strip()
+            if not has_audio and not clean_typed:
+                st.warning("Record a voice answer (≤30s) or type an explanation first.")
+            else:
+                try:
+                    if has_audio:
+                        with st.spinner("1/3 Transcribing code-mixed speech with Saaras v4..."):
+                            transcript, detected_lang = transcribe_explanation(
+                                audio_bytes=audio_input.getvalue(),
+                                keyterms=drill.get("keyterms", []),
+                            )
+                        _bump_telemetry("saaras")
+                        if not transcript:
+                            st.warning("Empty transcript returned. Speak closer to the mic or use the typed box.")
+                            st.stop()
+                    else:
+                        transcript = clean_typed
+                        try:
+                            lc, _ = detect_text_language(clean_typed)
+                            detected_lang = f"{lc} (typed)"
+                            _bump_telemetry("mayura")
+                        except Exception:
+                            detected_lang = f"{active_lang_code} (typed)"
+
+                    with st.spinner("2/3 Scoring readiness & routing with Sarvam Prism..."):
+                        ev = evaluate_readiness(
+                            question=drill["question"],
+                            reference_points=drill["reference_points"],
+                            student_transcript=transcript,
+                        )
+                    _bump_telemetry("prism")
+
+                    override_choice = st.session_state.get("tier2_audio_lang", "None (Text only)")
+                    override_lang = None if active_meta["supports_tts"] or override_choice == "None (Text only)" else override_choice
+
+                    with st.spinner("3/3 Generating mentor feedback..."):
+                        fb_text, fb_audio = generate_spoken_feedback(
+                            question=drill["question"],
+                            student_transcript=transcript,
+                            reference_points=drill["reference_points"],
+                            evaluation=ev,
+                            target_language=active_lang,
+                            speaker=st.session_state["speaker"],
+                            pace=st.session_state["pace"],
+                            tts_model=st.session_state["tts_model"],
+                            tts_language_override=override_lang,
+                        )
+                    _bump_telemetry("sarvam_105b")
+                    if fb_audio is not None:
+                        _bump_telemetry("bulbul")
+                        analytics.event("tts_played", {"engine": st.session_state["tts_model"], "language": active_lang_code})
+
+                    result_rec: dict[str, Any] = {
+                        "round": len(st.session_state["history"]) + 1,
+                        "topic": drill["topic"],
+                        "routing_mode": st.session_state["routing_mode"],
+                        "question": drill["question"],
+                        "reference_points": list(drill["reference_points"]),
+                        "transcript": transcript,
+                        "detected_lang": detected_lang,
+                        "readiness_pct": ev["readiness_pct"],
+                        "accuracy_prob": ev["accuracy_prob"],
+                        "mastery_score": ev["mastery_score"],
+                        "mastery_label": ev["mastery_label"],
+                        "mastery_confidence": ev["mastery_confidence"],
+                        "next_step": ev["next_step"],
+                        "next_step_confidence": ev["next_step_confidence"],
+                        "feedback_text": fb_text,
+                        "feedback_audio": fb_audio,
+                        "feedback_lang": active_lang,
+                        "feedback_lang_code": active_lang_code,
+                        "celebrate": ev["readiness_pct"] >= 80,
+                    }
+                    st.session_state["current_result"] = result_rec
+                    st.session_state["feedback_roman"] = None
+                    st.session_state["show_feedback_roman"] = False
+                    st.session_state["history"].append(result_rec)
+
+                    if is_sprint and len(st.session_state["sprint_results"]) < 3:
+                        st.session_state["sprint_results"].append(result_rec)
+                        sr_num = len(st.session_state["sprint_results"])
+                        analytics.event("sprint_round_completed", {"round": sr_num, "score": ev["readiness_pct"]})
+                        if sr_num >= 3:
+                            st.session_state["sprint_done"] = True
+                            st.session_state["sprint_celebrated"] = False
+                    st.rerun()
+                except Exception as exc:
+                    _handle_api_error("Evaluation pipeline", exc)
+
+        # Results Dashboard
+        result = st.session_state["current_result"]
+        if result is not None:
+            st.divider()
+            if result.pop("celebrate", False):
+                st.balloons()
+                st.toast("Interview-ready! Great explanation! 🎉", icon="🏆")
+            _, next_action_label = format_routing_label(result["next_step"])
+            st.markdown("### 🎯 Evaluation & Spoken Mentor Feedback")
+
+            r_col, a_col = _score_color(result["readiness_pct"]), _score_color(result["accuracy_prob"])
+            k1, k2, k3, k4 = st.columns(4)
+            with k1:
+                st.markdown(
+                    f'<div class="sri-kpi-ring">{_radial_ring_svg(result["readiness_pct"], r_col)}'
+                    f'<div><div class="sri-kpi-label">Readiness</div><div style="font-weight:700;">Interview Ready</div>'
+                    f'<div class="sri-kpi-sub">Sarvam Prism</div></div></div>',
+                    unsafe_allow_html=True,
+                )
+            with k2:
+                st.markdown(
+                    f'<div class="sri-kpi-ring">{_radial_ring_svg(result["accuracy_prob"], a_col)}'
+                    f'<div><div class="sri-kpi-label">Accuracy</div><div style="font-weight:700;">Factual Check</div>'
+                    f'<div class="sri-kpi-sub">Vs. rubric points</div></div></div>',
+                    unsafe_allow_html=True,
+                )
+            with k3:
+                m_pct = max(0, min(100, int(round((float(result["mastery_score"]) / 4.0) * 100))))
+                st.markdown(
+                    f'<div class="sri-kpi"><div class="sri-kpi-label">Mastery Level</div>'
+                    f'<div class="sri-kpi-val">{html.escape(result["mastery_label"])}</div>'
+                    f'<div class="sri-kpi-sub">Score {result["mastery_score"]} · {result["mastery_confidence"]}% conf.</div>'
+                    f'<div class="sri-mini-bar"><div class="sri-mini-fill" style="width:{m_pct}%; background:#6366F1;"></div></div></div>',
+                    unsafe_allow_html=True,
+                )
+            with k4:
+                n_conf = result["next_step_confidence"]
+                n_col = "#D97706" if result["next_step"] == "reteach_basics" else ("#2563EB" if result["next_step"] == "ask_followup" else "#16A34A")
+                st.markdown(
+                    f'<div class="sri-kpi"><div class="sri-kpi-label">Prism Routing</div>'
+                    f'<div class="sri-kpi-val" style="font-size:1.22rem; color:{n_col};">{html.escape(next_action_label)}</div>'
+                    f'<div class="sri-kpi-sub">{n_conf}% confidence</div>'
+                    f'<div class="sri-mini-bar"><div class="sri-mini-fill" style="width:{n_conf}%; background:{n_col};"></div></div></div>',
+                    unsafe_allow_html=True,
+                )
+
+            st.write("")
+            lr, rr = st.columns(2)
+            with lr:
+                st.markdown(
+                    f'<div class="sri-card" style="height:100%;"><div style="display:flex; justify-content:space-between; margin-bottom:0.45rem;">'
+                    f'<span style="font-weight:700;">📝 What You Said (Saaras v4)</span>'
+                    f'<span class="sri-chip sri-chip-muted">{html.escape(str(result["detected_lang"]))}</span></div>'
+                    f'<div style="line-height:1.65;">{html.escape(result["transcript"])}</div></div>',
+                    unsafe_allow_html=True,
+                )
+            with rr:
+                fb_lang = result.get("feedback_lang", active_lang)
+                fb_meta = get_language_meta(fb_lang)
+                fb_display = (
+                    st.session_state["feedback_roman"]
+                    if (st.session_state["show_feedback_roman"] and st.session_state["feedback_roman"])
+                    else result["feedback_text"]
+                )
+                spk_init = html.escape(st.session_state["speaker"][:1].upper())
+                st.markdown(
+                    f'<div class="sri-card"><div style="display:flex; justify-content:space-between; margin-bottom:0.45rem;">'
+                    f'<span style="font-weight:700;"><span class="sri-avatar">{spk_init}</span>Mentor Feedback</span>'
+                    f'<span class="sri-chip">{html.escape(st.session_state["speaker"].title())}</span></div>'
+                    f'<div style="line-height:1.65;">{html.escape(fb_display)}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                if result.get("feedback_audio"):
+                    st.audio(result["feedback_audio"], format="audio/wav")
+                else:
+                    st.caption("ℹ️ Native TTS is unavailable for this Tier-2 language (enable optional English/Hindi audio in sidebar).")
+
+                if fb_meta["supports_transliterate"]:
+                    rlbl = fb_meta["roman_label"]
+                    if st.button(f"Show Native {fb_lang}" if st.session_state["show_feedback_roman"] else f"Transliterate to {rlbl}", key="fb_roman_toggle"):
+                        if not st.session_state["show_feedback_roman"]:
+                            if not st.session_state["feedback_roman"]:
+                                try:
+                                    with st.spinner(f"Transliterating to {rlbl}..."):
+                                        st.session_state["feedback_roman"] = transliterate_to_roman(result["feedback_text"], fb_meta["code"])
+                                    _bump_telemetry("mayura")
+                                except Exception as exc:
+                                    _handle_api_error("Feedback transliteration", exc)
+                            if st.session_state["feedback_roman"]:
+                                st.session_state["show_feedback_roman"] = True
+                        else:
+                            st.session_state["show_feedback_roman"] = False
+                        st.rerun()
+
+            with st.expander("✅ Expected Key Points Checklist", expanded=False):
+                for pt in result["reference_points"]:
+                    st.markdown(f"- {pt}")
+
+            if not (is_sprint and st.session_state["sprint_done"]):
+                next_label = (
+                    f"Continue Sprint → Round {len(st.session_state['sprint_results']) + 1}/3 ({next_action_label})"
+                    if is_sprint
+                    else f"Follow Prism Routing: {next_action_label} → Next Drill"
+                )
+                if st.button(next_label, type="primary", use_container_width=True):
+                    missing_ctx = (
+                        f"Previous student answer: {result['transcript']}\n"
+                        f"Expected points: {'; '.join(result['reference_points'])}\n"
+                        f"Prism readiness: {result['readiness_pct']}%, accuracy: {result['accuracy_prob']}%."
+                    )
+                    _start_drill(
+                        routing_mode=result["next_step"],
+                        previous_question=result["question"],
+                        missing_context=missing_ctx,
+                    )
+
+
+# =================== TAB 2: FLASHCARDS & BILINGUAL NOTES ====================
+with tab_cards:
+    analytics.page("flashcards_and_translate")
+    st.markdown("### 🃏 Sarvam-Native Flashcards")
+    fc1, fc2 = st.columns([2.2, 1.2])
+    with fc1:
+        st.session_state["flashcard_model"] = st.selectbox(
+            "Sarvam Model",
+            options=list(SARVAM_FLASHCARD_MODEL_IDS),
+            index=list(SARVAM_FLASHCARD_MODEL_IDS).index(st.session_state["flashcard_model"]),
+            format_func=lambda m: FLASHCARD_MODELS[m],
+            help="Uses sarvam-105b (128K context, deep concept cards) or sarvam-105b-conversations (32K, fast).",
+        )
+    with fc2:
+        st.write("")
+        st.write("")
+        if st.button("✨ Generate 5 Flashcards", type="primary", use_container_width=True):
+            try:
+                with st.spinner(f"Generating 5 {active_lang} flashcards with {st.session_state['flashcard_model']}..."):
+                    cards = generate_flashcards(
+                        notes_markdown=st.session_state["notes_markdown"],
+                        target_language=active_lang,
+                        model_id=st.session_state["flashcard_model"],
+                    )
+                _bump_telemetry("sarvam_105b")
+                st.session_state["flashcards"] = cards
+                st.session_state["flashcard_index"] = 0
+                st.session_state["flashcard_flipped"] = False
+                st.session_state["flashcards_mastered"] = []
+                st.toast("5 flashcards ready!", icon="🃏")
+                st.rerun()
+            except Exception as exc:
+                _handle_api_error("Flashcard generation", exc)
+
+    cards = st.session_state["flashcards"]
+    if cards:
+        idx = st.session_state["flashcard_index"] % len(cards)
+        card = cards[idx]
+        mastered = st.session_state["flashcards_mastered"]
+        is_m = idx in mastered
+        st.progress(len(mastered) / len(cards), text=f"Mastered: {len(mastered)} / {len(cards)}")
+        flipped = st.session_state["flashcard_flipped"]
+        ccls = "sri-flashcard sri-flashcard-back" if flipped else "sri-flashcard"
+        st.markdown(
+            f'<div class="{ccls}"><div class="sri-fc-side">{"ANSWER" if flipped else "QUESTION"} · {html.escape(card["tag"])}{" · ✓" if is_m else ""}</div>'
+            f'<div class="sri-fc-index">{idx + 1:02d} / {len(cards):02d}</div>'
+            f'<div style="font-size:1.3rem; font-weight:700; line-height:1.58; max-width:760px;">{html.escape(card["back"] if flipped else card["front"])}</div></div>',
+            unsafe_allow_html=True,
+        )
+        n1, n2, n3, n4 = st.columns(4)
+        with n1:
+            if st.button("⬅️ Previous", use_container_width=True):
+                st.session_state["flashcard_index"] = (idx - 1) % len(cards)
+                st.session_state["flashcard_flipped"] = False
+                st.rerun()
+        with n2:
+            if st.button("🔄 Flip Card", type="primary", use_container_width=True):
+                st.session_state["flashcard_flipped"] = not flipped
+                st.rerun()
+        with n3:
+            if st.button("Unmark" if is_m else "✅ Mastered", use_container_width=True):
+                if is_m:
+                    mastered.remove(idx)
+                else:
+                    mastered.append(idx)
+                st.rerun()
+        with n4:
+            if st.button("Next ➡️", use_container_width=True):
+                st.session_state["flashcard_index"] = (idx + 1) % len(cards)
+                st.session_state["flashcard_flipped"] = False
+                st.rerun()
+
+    st.divider()
+    st.markdown("### 🌐 Instant Bilingual Notes Translator (14 Languages)")
+    tr1, tr2, tr3 = st.columns([1.5, 1.5, 1.2])
+    with tr1:
+        tr_target = st.selectbox(
+            "Translate Active Notes Into",
+            options=list(LANGUAGES.keys()),
+            index=list(LANGUAGES.keys()).index(active_lang),
+            format_func=format_language_label,
+            key="tr_target_lang",
+        )
+    with tr2:
+        eff_model = resolve_translation_model(LANGUAGES[tr_target]["code"], "mayura:v1")
+        tr_model = st.selectbox(
+            "Translation Engine",
+            options=["mayura:v1", "sarvam-translate:v1"],
+            index=0 if eff_model == "mayura:v1" else 1,
+            format_func=lambda m: "Mayura v1 (Colloquial, Tier 1)" if m == "mayura:v1" else "Sarvam Translate v1 (Formal, all 14)",
+            key="tr_model_select",
+        )
+    with tr3:
+        st.write("")
+        st.write("")
+        if st.button("Translate Side-by-Side", use_container_width=True):
+            try:
+                routed_model = resolve_translation_model(LANGUAGES[tr_target]["code"], tr_model)
+                with st.spinner(f"Translating to {tr_target} via {routed_model}..."):
+                    translated = translate_text(
+                        text=st.session_state["notes_markdown"][:3500],
+                        target_language_code=LANGUAGES[tr_target]["code"],
+                        source_language_code="auto",
+                        style="modern-colloquial",
+                        model=routed_model,
+                    )
+                _bump_telemetry("mayura")
+                st.session_state["translated_notes"] = translated
+                st.session_state["translated_notes_lang"] = tr_target
+                st.session_state["translated_model_used"] = routed_model
+                st.toast(f"Translated via {routed_model}!", icon="🌐")
+                st.rerun()
+            except Exception as exc:
+                _handle_api_error("Notes translation", exc)
+
+    if st.session_state["translated_notes"]:
+        st.caption(f"Engine routed: **`{st.session_state['translated_model_used']}`**")
+        oc, tc = st.columns(2)
+        with oc:
+            st.markdown("##### Original Notes")
+            st.markdown(st.session_state["notes_markdown"][:3500])
+        with tc:
+            st.markdown(f"##### {st.session_state['translated_notes_lang']} Translation")
+            st.markdown(st.session_state["translated_notes"])
+
+
+# ===================== TAB 3: VOICE-TO-NOTES STUDIO =========================
+with tab_dictate:
+    analytics.page("voice_to_notes")
+    st.markdown("### 🗣️ Voice-to-Notes Studio (Sarvam Dictate)")
+    if active_lang == "Odia":
+        st.info("Odia capability routing active: Dictate automatically uses **`or-IN`** while REST/TTS/Translate use **`od-IN`**.")
+
+    m1, m2, m3 = st.columns(3)
+    with m1:
+        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 1</div><div style="font-weight:700;">Speak Naturally</div><div style="font-size:0.83rem; opacity:0.8;">Record revision thoughts in any of 14 languages.</div></div>', unsafe_allow_html=True)
+    with m2:
+        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 2</div><div style="font-weight:700;">Dictate Formats</div><div style="font-size:0.83rem; opacity:0.8;">Removes filler words &amp; structures crisp bullets.</div></div>', unsafe_allow_html=True)
+    with m3:
+        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 3</div><div style="font-weight:700;">Merge &amp; Quiz</div><div style="font-size:0.83rem; opacity:0.8;">Add into active notes for instant viva drills.</div></div>', unsafe_allow_html=True)
+
+    st.write("")
+    memo_audio = st.audio_input("Record spoken study notes (≤30 sec)", key="dictate_audio_input")
+    if st.button("📝 Convert Voice Memo to Markdown Bullets", type="primary", disabled=(memo_audio is None)):
+        if memo_audio is not None:
+            try:
+                active_terms = (st.session_state["current_drill"] or {}).get("keyterms", [])
+                with st.spinner("Structuring voice memo with Sarvam Dictate..."):
+                    bullets, engine_used = dictate_study_notes_with_source(
+                        audio_bytes=memo_audio.getvalue(),
+                        language_code=active_meta["dictate_code"],
+                        keyterms=active_terms,
+                    )
+                _bump_telemetry("dictate")
+                st.session_state["dictated_draft"] = bullets
+                st.session_state["dictated_engine"] = engine_used
+                st.rerun()
+            except Exception as exc:
+                _handle_api_error("Voice-to-Notes Dictate", exc)
+
+    if st.session_state["dictated_draft"]:
+        st.markdown(f'<span class="sri-chip sri-chip-green">Engine: {html.escape(st.session_state["dictated_engine"])}</span>', unsafe_allow_html=True)
+        edited = st.text_area("Review or edit dictated bullets", value=st.session_state["dictated_draft"], height=175, key="dictated_edit_box")
+        if st.button("➕ Add to Active Study Notes", type="primary"):
+            st.session_state["notes_markdown"] += f"\n\n## Voice-Dictated Notes ({active_lang})\n{edited.strip()}\n"
+            st.session_state["source_hash"] = hashlib.sha256(st.session_state["notes_markdown"].encode("utf-8")).hexdigest()
+            st.session_state["dictated_draft"] = ""
+            st.toast("Added to active notes!", icon="✅")
+            st.rerun()
+
+
+# ==================== TAB 4: MASTERY & EXPORT ===============================
+with tab_analytics:
+    analytics.page("mastery_and_export")
+    st.markdown("### 📊 Mastery Analytics & Sarvam Telemetry")
+    history = st.session_state["history"]
+    tel = st.session_state["telemetry"]
+    rounds_n = len(history)
+    avg_r = round(sum(i["readiness_pct"] for i in history) / rounds_n) if rounds_n else 0
+    best_r = max((i["readiness_pct"] for i in history), default=0)
+    lit_n = sum(1 for k, _ in SARVAM_PRODUCTS if tel.get(k, 0) > 0)
+
+    a1, a2, a3, a4 = st.columns(4)
+    a1.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Rounds</div><div class="sri-kpi-val">{rounds_n}</div><div class="sri-kpi-sub">Active session</div></div>', unsafe_allow_html=True)
+    a2.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Avg Readiness</div><div class="sri-kpi-val" style="color:{_score_color(avg_r) if rounds_n else "inherit"};">{f"{avg_r}%" if rounds_n else "—"}</div><div class="sri-kpi-sub">All drills</div></div>', unsafe_allow_html=True)
+    a3.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Best Score</div><div class="sri-kpi-val" style="color:{_score_color(best_r) if rounds_n else "inherit"};">{f"{best_r}%" if rounds_n else "—"}</div><div class="sri-kpi-sub">Personal peak</div></div>', unsafe_allow_html=True)
+    a4.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Sarvam Engines</div><div class="sri-kpi-val" style="color:#F05A1E;">{lit_n} / {len(SARVAM_PRODUCTS)}</div><div class="sri-kpi-sub">Active calls</div></div>', unsafe_allow_html=True)
+
+    st.write("")
+    if history:
+        if len(history) >= 2:
+            st.line_chart({"Readiness %": [i["readiness_pct"] for i in history], "Accuracy %": [i["accuracy_prob"] for i in history]})
+        rows = [
+            {
+                "Round": idx,
+                "Topic": i["topic"],
+                "Mode": format_routing_label(i["routing_mode"])[0],
+                "Readiness (%)": i["readiness_pct"],
+                "Accuracy (%)": i["accuracy_prob"],
+                "Mastery": i["mastery_label"],
+                "Next Step": f"{format_routing_label(i['next_step'])[1]} ({i['next_step_confidence']}%)",
+            }
+            for idx, i in enumerate(history, start=1)
+        ]
+        st.dataframe(rows, use_container_width=True, hide_index=True)
+
+    st.divider()
+    st.markdown("#### ⚡ Live Sarvam AI Telemetry")
+    tcols = st.columns(3)
+    for idx, (key, label) in enumerate(SARVAM_PRODUCTS):
+        icon, role = PRODUCT_META.get(key, ("⚡", "AI Engine"))
+        count = tel.get(key, 0)
+        with tcols[idx % 3]:
+            st.markdown(
+                f'<div class="{"sri-tel-card sri-tel-card-lit" if count else "sri-tel-card"}">'
+                f'<div style="display:flex; justify-content:space-between; align-items:center;">'
+                f'<span style="font-weight:700;">{icon} {html.escape(label)}</span>'
+                f'<span style="font-weight:800; color:{"#F05A1E" if count else "gray"};">{count}</span></div>'
+                f'<div style="font-size:0.78rem; opacity:0.76;">{html.escape(role)}</div></div>',
+                unsafe_allow_html=True,
+            )
+
+    st.divider()
+    report_md = build_session_report(
+        history=history,
+        source_name=st.session_state["source_name"] or "Study Notes",
+        target_language=active_lang,
+        speaker=st.session_state["speaker"],
+        telemetry=tel,
+        learner_name=st.session_state["learner_name"],
+    )
+    st.download_button(
+        "📥 Download Complete Study Report (.md)",
+        data=report_md,
+        file_name="sriprep_session_report.md",
+        mime="text/markdown",
+        type="primary",
+        use_container_width=True,
+    )
+
+
+# ==================== TAB 5: ADMIN ANALYTICS (ADMIN_EMAILS) =================
+if tab_admin is not None:
+    with tab_admin:
+        analytics.page("admin_analytics")
+        st.markdown("### 🔐 Admin Usage Analytics (`streamlit-fyr`)")
+        rendered_dash = False
+        if analytics.backend is not None:
+            try:
+                from streamlit_fyr import make_dashboard_page
+
+                dash_fn = make_dashboard_page(analytics.backend)
+                if callable(dash_fn):
+                    dash_fn()
+                rendered_dash = True
+            except Exception as exc:
+                logger.warning("make_dashboard_page fallback triggered: %s", exc)
+
+        if not rendered_dash:
+            db_path = Path("sriprep_telemetry.db")
+            if db_path.exists():
+                try:
+                    with sqlite3.connect(db_path) as conn:
+                        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()]
+                        st.caption(f"SQLite tables found: `{', '.join(tables) or 'none'}`")
+                        for tbl in tables[:3]:
+                            cols = [d[1] for d in conn.execute(f"PRAGMA table_info({tbl})").fetchall()]
+                            rows = conn.execute(f"SELECT * FROM {tbl} ORDER BY rowid DESC LIMIT 100").fetchall()
+                            st.markdown(f"**{tbl}** ({len(rows)} recent rows)")
+                            st.dataframe([dict(zip(cols, r)) for r in rows], use_container_width=True)
+                except Exception as exc:
+                    st.warning(f"Could not inspect telemetry DB: {exc}")
+            else:
+                st.info("No telemetry database created yet. Interact with the app to record events.")

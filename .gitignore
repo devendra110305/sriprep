@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# SriPrep local analytics database
+sriprep_telemetry.db
+sriprep_telemetry.db-journal
+sriprep_telemetry.db-wal
+sriprep_telemetry.db-shm
+
+# Local demo video & temporary recording assets
+demo_assets/
+demo_day2.mp4
