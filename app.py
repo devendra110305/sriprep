@@ -33,8 +33,13 @@ from sarvam_pipeline import (
     TTS_MODELS,
     MissingAPIKeyError,
     build_session_report,
+    build_voice_agent_embed_html,
+    build_voice_agent_prompt_pack,
+    clamp_clone_text,
     compute_mastery_tier,
     create_analytics_tracker,
+    create_cloned_voice,
+    delete_cloned_voice,
     detect_document_mime,
     detect_text_language,
     dictate_study_notes_with_source,
@@ -51,12 +56,15 @@ from sarvam_pipeline import (
     get_admin_emails,
     get_language_meta,
     get_public_app_url,
+    get_voice_agent_config,
     has_api_key,
     has_auth_secrets,
     is_admin_email,
+    list_cloned_voices,
     parse_study_document,
     resolve_translation_model,
     set_api_key_override,
+    synthesize_cloned_speech,
     synthesize_speech_with_meta,
     transcribe_explanation,
     translate_text,
@@ -106,6 +114,8 @@ PRODUCT_META: dict[str, tuple[str, str]] = {
     "mayura": ("🌐", "Translate & Roman"),
     "prism": ("📊", "Readiness Routing"),
     "bulbul": ("🔊", "Bulbul TTS"),
+    "voice_cloning": ("🧬", "Clone Study Voice"),
+    "voice_agent": ("📞", "Live Mock Call"),
 }
 
 # ---------------------------------------------------------------------------
@@ -532,6 +542,15 @@ def _init_state() -> None:
         "translated_model_used": "",
         "dictated_draft": "",
         "dictated_engine": "",
+        # Day 3: Voice Cloning & Voice Agent
+        "cloned_voices": [],
+        "cloned_voices_loaded": False,
+        "active_cloned_voice_id": "",
+        "active_cloned_voice_name": "",
+        "use_cloned_voice_viva": False,
+        "cloned_preview_audio": None,
+        "temp_voice_agent_embed": "",
+        "voice_agent_prompt_pack": "",
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -1027,16 +1046,17 @@ is_admin = bool(IS_OIDC_USER and is_admin_email(USER_EMAIL))
 
 tab_titles = [
     "🎙️ Live Voice Viva",
-    "🃏 Flashcards & Bilingual Notes",
-    "🗣️ Voice-to-Notes Studio",
+    "🃏 Flashcards",
+    "🗣️ Notes & Clone",
+    "📞 Live Voice Agent",
     "📊 Mastery & Export",
 ]
 if is_admin:
     tab_titles.append("📊 Admin Analytics")
 
 tabs = st.tabs(tab_titles)
-tab_viva, tab_cards, tab_dictate, tab_analytics = tabs[:4]
-tab_admin = tabs[4] if is_admin else None
+tab_viva, tab_cards, tab_dictate, tab_agent, tab_analytics = tabs[:5]
+tab_admin = tabs[5] if is_admin else None
 
 active_lang = st.session_state["target_language"]
 active_meta = get_language_meta(active_lang)
@@ -1221,29 +1241,67 @@ with tab_viva:
             unsafe_allow_html=True,
         )
 
+        # Optional Cloned Voice Toggle when a cloned voice is active & language supports it
+        active_clone_id = st.session_state.get("active_cloned_voice_id", "")
+        if active_clone_id and active_meta.get("supports_voice_cloning"):
+            st.session_state["use_cloned_voice_viva"] = st.toggle(
+                f"🧬 Use My Cloned Voice for Viva Playback ({st.session_state.get('active_cloned_voice_name') or 'Cloned'})",
+                value=bool(st.session_state.get("use_cloned_voice_viva", False)),
+                key="toggle_clone_viva",
+            )
+        elif active_clone_id and not active_meta.get("supports_voice_cloning"):
+            st.caption("ℹ️ Voice Cloning is unavailable for Urdu/Sanskrit — using Bulbul/text fallback.")
+
+        use_clone_now = bool(
+            active_clone_id
+            and active_meta.get("supports_voice_cloning")
+            and st.session_state.get("use_cloned_voice_viva", False)
+        )
+
         # 3 Interactive Question Action Buttons (capability-aware!)
         qa1, qa2, qa3 = st.columns(3)
         with qa1:
-            if st.button(
-                "🔊 Hear Question (Bulbul)" if active_meta["supports_tts"] else "🔇 TTS Unavailable (Tier 2)",
-                use_container_width=True,
-                disabled=not active_meta["supports_tts"],
-            ):
-                q_key = f"{st.session_state['drill_id']}_{active_lang_code}_{st.session_state['speaker']}_{st.session_state['tts_model']}_{st.session_state['pace']}"
+            can_play_q = active_meta["supports_tts"] or use_clone_now
+            hear_label = (
+                "🧬 Hear (Cloned Voice)"
+                if use_clone_now
+                else ("🔊 Hear Question (Bulbul)" if active_meta["supports_tts"] else "🔇 TTS Unavailable (Tier 2)")
+            )
+            if st.button(hear_label, use_container_width=True, disabled=not can_play_q):
+                q_key = (
+                    f"{st.session_state['drill_id']}_{active_lang_code}_"
+                    f"{active_clone_id if use_clone_now else st.session_state['speaker']}_"
+                    f"{st.session_state['tts_model']}_{st.session_state['pace']}"
+                )
                 if st.session_state["question_audio_key"] != q_key:
                     try:
-                        with st.spinner(f"Synthesizing with {st.session_state['tts_model']}..."):
-                            audio_q, used_engine = synthesize_speech_with_meta(
-                                text=drill["question"],
-                                language_code=active_lang_code,
-                                speaker=st.session_state["speaker"],
-                                pace=st.session_state["pace"],
-                                model=st.session_state["tts_model"],
-                            )
-                        st.session_state["question_audio"] = audio_q
-                        st.session_state["question_audio_key"] = q_key
-                        _bump_telemetry("bulbul")
-                        analytics.event("tts_played", {"engine": used_engine, "language": active_lang_code})
+                        audio_q: bytes | None = None
+                        if use_clone_now:
+                            try:
+                                with st.spinner("Synthesizing question in your cloned voice..."):
+                                    audio_q = synthesize_cloned_speech(
+                                        text=drill["question"],
+                                        voice_id=active_clone_id,
+                                        language_code=active_lang_code,
+                                    )
+                                _bump_telemetry("voice_cloning")
+                                analytics.event("cloned_tts_played", {"language": active_lang_code, "context": "question"})
+                            except Exception as clone_exc:
+                                st.warning(f"Cloned voice failed — falling back to Bulbul: {clone_exc}")
+                        if audio_q is None and active_meta["supports_tts"]:
+                            with st.spinner(f"Synthesizing with {st.session_state['tts_model']}..."):
+                                audio_q, used_engine = synthesize_speech_with_meta(
+                                    text=drill["question"],
+                                    language_code=active_lang_code,
+                                    speaker=st.session_state["speaker"],
+                                    pace=st.session_state["pace"],
+                                    model=st.session_state["tts_model"],
+                                )
+                            _bump_telemetry("bulbul")
+                            analytics.event("tts_played", {"engine": used_engine, "language": active_lang_code})
+                        if audio_q is not None:
+                            st.session_state["question_audio"] = audio_q
+                            st.session_state["question_audio_key"] = q_key
                     except Exception as exc:
                         _handle_api_error("Question TTS", exc)
 
@@ -1370,7 +1428,18 @@ with tab_viva:
                             tts_language_override=override_lang,
                         )
                     _bump_telemetry("sarvam_105b")
-                    if fb_audio is not None:
+                    if use_clone_now:
+                        try:
+                            fb_audio = synthesize_cloned_speech(
+                                text=fb_text,
+                                voice_id=active_clone_id,
+                                language_code=active_lang_code,
+                            )
+                            _bump_telemetry("voice_cloning")
+                            analytics.event("cloned_tts_played", {"language": active_lang_code, "context": "feedback"})
+                        except Exception as clone_fb_exc:
+                            st.warning(f"Cloned feedback failed — using Bulbul fallback: {clone_fb_exc}")
+                    if fb_audio is not None and not use_clone_now:
                         _bump_telemetry("bulbul")
                         analytics.event("tts_played", {"engine": st.session_state["tts_model"], "language": active_lang_code})
 
@@ -1654,49 +1723,275 @@ with tab_cards:
             st.markdown(st.session_state["translated_notes"])
 
 
-# ===================== TAB 3: VOICE-TO-NOTES STUDIO =========================
+# ============== TAB 3: VOICE-TO-NOTES & VOICE CLONE STUDIO ==================
 with tab_dictate:
-    analytics.page("voice_to_notes")
-    st.markdown("### 🗣️ Voice-to-Notes Studio (Sarvam Dictate)")
-    if active_lang == "Odia":
-        st.info("Odia capability routing active: Dictate automatically uses **`or-IN`** while REST/TTS/Translate use **`od-IN`**.")
+    sub_dictate, sub_clone = st.tabs(["📝 Voice-to-Notes Studio", "🧬 Voice Clone Studio"])
 
-    m1, m2, m3 = st.columns(3)
-    with m1:
-        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 1</div><div style="font-weight:700;">Speak Naturally</div><div style="font-size:0.83rem; opacity:0.8;">Record revision thoughts in any of 14 languages.</div></div>', unsafe_allow_html=True)
-    with m2:
-        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 2</div><div style="font-weight:700;">Dictate Formats</div><div style="font-size:0.83rem; opacity:0.8;">Removes filler words &amp; structures crisp bullets.</div></div>', unsafe_allow_html=True)
-    with m3:
-        st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 3</div><div style="font-weight:700;">Merge &amp; Quiz</div><div style="font-size:0.83rem; opacity:0.8;">Add into active notes for instant viva drills.</div></div>', unsafe_allow_html=True)
+    with sub_dictate:
+        analytics.page("voice_to_notes")
+        st.markdown("### 🗣️ Voice-to-Notes Studio (Sarvam Dictate)")
+        if active_lang == "Odia":
+            st.info("Odia capability routing active: Dictate automatically uses **`or-IN`** while REST/TTS/Translate use **`od-IN`**.")
 
-    st.write("")
-    memo_audio = st.audio_input("Record spoken study notes (≤30 sec)", key="dictate_audio_input")
-    if st.button("📝 Convert Voice Memo to Markdown Bullets", type="primary", disabled=(memo_audio is None)):
-        if memo_audio is not None:
+        m1, m2, m3 = st.columns(3)
+        with m1:
+            st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 1</div><div style="font-weight:700;">Speak Naturally</div><div style="font-size:0.83rem; opacity:0.8;">Record revision thoughts in any of 14 languages.</div></div>', unsafe_allow_html=True)
+        with m2:
+            st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 2</div><div style="font-weight:700;">Dictate Formats</div><div style="font-size:0.83rem; opacity:0.8;">Removes filler words &amp; structures crisp bullets.</div></div>', unsafe_allow_html=True)
+        with m3:
+            st.markdown('<div class="sri-mini-tile"><div class="sri-mini-tile-num">Step 3</div><div style="font-weight:700;">Merge &amp; Quiz</div><div style="font-size:0.83rem; opacity:0.8;">Add into active notes for instant viva drills.</div></div>', unsafe_allow_html=True)
+
+        st.write("")
+        memo_audio = st.audio_input("Record spoken study notes (≤30 sec)", key="dictate_audio_input")
+        if st.button("📝 Convert Voice Memo to Markdown Bullets", type="primary", disabled=(memo_audio is None)):
+            if memo_audio is not None:
+                try:
+                    active_terms = (st.session_state["current_drill"] or {}).get("keyterms", [])
+                    with st.spinner("Structuring voice memo with Sarvam Dictate..."):
+                        bullets, engine_used = dictate_study_notes_with_source(
+                            audio_bytes=memo_audio.getvalue(),
+                            language_code=active_meta["dictate_code"],
+                            keyterms=active_terms,
+                        )
+                    _bump_telemetry("dictate")
+                    st.session_state["dictated_draft"] = bullets
+                    st.session_state["dictated_engine"] = engine_used
+                    st.rerun()
+                except Exception as exc:
+                    _handle_api_error("Voice-to-Notes Dictate", exc)
+
+        if st.session_state["dictated_draft"]:
+            st.markdown(f'<span class="sri-chip sri-chip-green">Engine: {html.escape(st.session_state["dictated_engine"])}</span>', unsafe_allow_html=True)
+            edited = st.text_area("Review or edit dictated bullets", value=st.session_state["dictated_draft"], height=175, key="dictated_edit_box")
+            if st.button("➕ Add to Active Study Notes", type="primary"):
+                st.session_state["notes_markdown"] += f"\n\n## Voice-Dictated Notes ({active_lang})\n{edited.strip()}\n"
+                st.session_state["source_hash"] = hashlib.sha256(st.session_state["notes_markdown"].encode("utf-8")).hexdigest()
+                st.session_state["dictated_draft"] = ""
+                st.toast("Added to active notes!", icon="✅")
+                st.rerun()
+
+    with sub_clone:
+        analytics.page("voice_clone_studio")
+        st.markdown("### 🧬 Clone Your Study Voice (Sarvam Instant Voice Cloning)")
+        st.caption(
+            "Supported across **12 Indian languages** (11 Tier-1 + Assamese `as-IN`). "
+            "Urdu (`ur-IN`) and Sanskrit (`sa-IN`) are not yet supported and fall back safely to Bulbul/text."
+        )
+
+        st.markdown(
+            '<div class="sri-card">'
+            '<div class="sri-mini-tile-num">Sample Script (Read aloud clearly for 10–15 seconds)</div>'
+            '<div style="font-size:0.97rem; line-height:1.58; margin-top:0.25rem;">'
+            '"Hi, I am practicing for my technical interview with SriPrep. Clear explanations, calm pacing, '
+            'and structured examples help me master every core concept with confidence."</div></div>',
+            unsafe_allow_html=True,
+        )
+
+        clone_name = st.text_input("Voice Name", value=f"{st.session_state['learner_name']} Study Voice", key="clone_voice_name")
+        clone_lang_options = [name for name, m in LANGUAGES.items() if m.get("supports_voice_cloning")]
+        default_clone_idx = clone_lang_options.index(active_lang) if active_lang in clone_lang_options else 0
+        clone_lang_name = st.selectbox(
+            "Reference Sample Language",
+            options=clone_lang_options,
+            index=default_clone_idx,
+            format_func=lambda n: LANGUAGE_DISPLAY[n],
+            key="clone_sample_lang",
+        )
+
+        c_rec, c_up = st.columns(2)
+        with c_rec:
+            clone_mic = st.audio_input("Record 10–15s clear voice sample", key="clone_mic_input")
+        with c_up:
+            clone_file = st.file_uploader("Or upload a 10–15s WAV/MP3 clip", type=["wav", "mp3"], key="clone_file_upload")
+
+        consent_ok = st.checkbox(
+            "I confirm this is my own voice (or I have explicit permission from the speaker) to clone it for study playback.",
+            key="clone_consent_chk",
+        )
+
+        has_sample = (clone_mic is not None) or (clone_file is not None)
+        if st.button(
+            "🧬 Create Study Voice",
+            type="primary",
+            disabled=(not consent_ok or not has_sample),
+            use_container_width=True,
+            key="create_clone_btn",
+        ):
             try:
-                active_terms = (st.session_state["current_drill"] or {}).get("keyterms", [])
-                with st.spinner("Structuring voice memo with Sarvam Dictate..."):
-                    bullets, engine_used = dictate_study_notes_with_source(
-                        audio_bytes=memo_audio.getvalue(),
-                        language_code=active_meta["dictate_code"],
-                        keyterms=active_terms,
+                if clone_file is not None:
+                    sample_bytes = clone_file.getvalue()
+                    sample_name = clone_file.name
+                else:
+                    sample_bytes = clone_mic.getvalue()
+                    sample_name = "reference.wav"
+                clone_lang_code = get_language_meta(clone_lang_name)["code"]
+                with st.spinner("Creating your instant cloned study voice on Sarvam..."):
+                    created = create_cloned_voice(
+                        audio_bytes=sample_bytes,
+                        voice_name=clone_name,
+                        language_code=clone_lang_code,
+                        filename=sample_name,
                     )
-                _bump_telemetry("dictate")
-                st.session_state["dictated_draft"] = bullets
-                st.session_state["dictated_engine"] = engine_used
+                _bump_telemetry("voice_cloning")
+                analytics.event("voice_cloned", {"language": clone_lang_code})
+                st.session_state["active_cloned_voice_id"] = created["voice_id"]
+                st.session_state["active_cloned_voice_name"] = created["name"]
+                st.session_state["cloned_voices"] = list_cloned_voices()
+                st.session_state["cloned_voices_loaded"] = True
+                st.success(f"Cloned voice **{created['name']}** created! (`{created['voice_id']}`)")
+                if created.get("reference_text"):
+                    st.caption(f"Detected reference transcript: _{created['reference_text']}_")
                 st.rerun()
             except Exception as exc:
-                _handle_api_error("Voice-to-Notes Dictate", exc)
+                _handle_api_error("Voice cloning creation", exc)
 
-    if st.session_state["dictated_draft"]:
-        st.markdown(f'<span class="sri-chip sri-chip-green">Engine: {html.escape(st.session_state["dictated_engine"])}</span>', unsafe_allow_html=True)
-        edited = st.text_area("Review or edit dictated bullets", value=st.session_state["dictated_draft"], height=175, key="dictated_edit_box")
-        if st.button("➕ Add to Active Study Notes", type="primary"):
-            st.session_state["notes_markdown"] += f"\n\n## Voice-Dictated Notes ({active_lang})\n{edited.strip()}\n"
-            st.session_state["source_hash"] = hashlib.sha256(st.session_state["notes_markdown"].encode("utf-8")).hexdigest()
-            st.session_state["dictated_draft"] = ""
-            st.toast("Added to active notes!", icon="✅")
-            st.rerun()
+        st.divider()
+        hdr_l, hdr_r = st.columns([3, 1])
+        with hdr_l:
+            st.markdown("#### Saved Cloned Voices (Workspace Library)")
+        with hdr_r:
+            if st.button("🔄 Refresh Voices", use_container_width=True, key="refresh_voices_btn"):
+                st.session_state["cloned_voices"] = list_cloned_voices()
+                st.session_state["cloned_voices_loaded"] = True
+                st.rerun()
+
+        saved_voices: list[dict[str, Any]] = st.session_state["cloned_voices"]
+        if saved_voices:
+            voice_map = {
+                f"{v['name']} ({v.get('language') or 'multi'}) · {v['id'][:8]}": v
+                for v in saved_voices
+            }
+            sel_label = st.selectbox("Select Saved Cloned Voice", options=list(voice_map.keys()), key="saved_clone_sel")
+            sel_voice = voice_map[sel_label]
+
+            va1, va2 = st.columns([1.4, 1])
+            with va1:
+                if st.button("✅ Set Active for Viva Playback", use_container_width=True, key="set_active_clone_btn"):
+                    st.session_state["active_cloned_voice_id"] = sel_voice["id"]
+                    st.session_state["active_cloned_voice_name"] = sel_voice["name"]
+                    st.session_state["use_cloned_voice_viva"] = True
+                    st.toast(f"Active cloned voice set to {sel_voice['name']}!", icon="🧬")
+                    st.rerun()
+            with va2:
+                if st.button("🗑️ Delete Voice", use_container_width=True, key="delete_clone_btn"):
+                    try:
+                        delete_cloned_voice(sel_voice["id"])
+                        if st.session_state["active_cloned_voice_id"] == sel_voice["id"]:
+                            st.session_state["active_cloned_voice_id"] = ""
+                            st.session_state["active_cloned_voice_name"] = ""
+                            st.session_state["use_cloned_voice_viva"] = False
+                        st.session_state["cloned_voices"] = list_cloned_voices()
+                        st.toast(f"Deleted '{sel_voice['name']}'.", icon="🗑️")
+                        st.rerun()
+                    except Exception as exc:
+                        _handle_api_error("Delete cloned voice", exc)
+
+            preview_text = st.text_area(
+                "Cross-lingual test text (auto-clamped to ≤950 chars)",
+                value=f"Hello! Here is a quick revision summary from {st.session_state['source_name']}. Let us practice confidently together.",
+                height=85,
+                key="clone_preview_text",
+            )
+            preview_lang = st.selectbox(
+                "Preview Playback Language (12 supported)",
+                options=clone_lang_options,
+                index=default_clone_idx,
+                format_func=lambda n: LANGUAGE_DISPLAY[n],
+                key="clone_preview_lang",
+            )
+            if st.button("🔊 Test Cloned Voice", type="primary", use_container_width=True, key="test_clone_btn"):
+                try:
+                    p_code = get_language_meta(preview_lang)["code"]
+                    with st.spinner(f"Synthesizing preview in {preview_lang}..."):
+                        audio_p = synthesize_cloned_speech(
+                            text=clamp_clone_text(preview_text),
+                            voice_id=sel_voice["id"],
+                            language_code=p_code,
+                        )
+                    st.session_state["cloned_preview_audio"] = audio_p
+                    _bump_telemetry("voice_cloning")
+                    analytics.event("cloned_tts_played", {"language": p_code, "context": "preview"})
+                except Exception as exc:
+                    _handle_api_error("Cloned voice preview", exc)
+
+            if st.session_state.get("cloned_preview_audio"):
+                st.audio(st.session_state["cloned_preview_audio"], format="audio/wav")
+        else:
+            st.caption("No workspace cloned voices loaded yet. Create one above or click **Refresh Voices**.")
+
+
+# =================== TAB 4: LIVE VOICE AGENT (SAMVAAD) ======================
+with tab_agent:
+    analytics.page("live_voice_agent")
+    st.markdown("### 📞 Live AI Mock-Interview Call (Sarvam Voice Agents · Samvaad)")
+
+    embed_html = build_voice_agent_embed_html(
+        user_id=USER_EMAIL if IS_OIDC_USER and USER_EMAIL else "sriprep-learner",
+        button_text="Start Viva Call",
+    )
+
+    if embed_html:
+        if not st.session_state.get("_va_opened_logged"):
+            st.session_state["_va_opened_logged"] = True
+            _bump_telemetry("voice_agent")
+            analytics.event("voice_agent_opened", {"mode": "widget"})
+
+        st.markdown(
+            '<span class="sri-badge sri-badge-green">● Voice Agent Ready · Real-Time Interruptible Viva</span>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Allow browser microphone permissions when clicking **Start Viva Call**.")
+
+        widget_doc = (
+            embed_html
+            if ("<!doctype" in embed_html.lower() or "<html" in embed_html.lower())
+            else (
+                '<!DOCTYPE html><html><head><meta charset="UTF-8" /></head>'
+                '<body style="margin:0; padding:16px; min-height:460px; background:#0f172a; '
+                'border-radius:14px; display:flex; flex-direction:column; align-items:center; '
+                'justify-content:center; font-family:system-ui,sans-serif; color:#e2e8f0; '
+                'box-sizing:border-box;">\n'
+                f"{embed_html}\n"
+                "</body></html>"
+            )
+        )
+        components.html(widget_doc, height=500, scrolling=False)
+    else:
+        st.info(
+            "Configure `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_AGENT_APP_ID`, "
+            "`SARVAM_VOICE_AGENT_ORG_ID`, and `SARVAM_VOICE_AGENT_WORKSPACE_ID` "
+            "(or `SARVAM_VOICE_AGENT_EMBED_HTML`) in `.streamlit/secrets.toml` to enable live calls."
+        )
+
+    with st.expander("📋 Export Active Notes for Sarvam Dashboard KB (Optional)", expanded=False):
+        if st.button(
+            "📋 Generate Voice Agent System Prompt from Active Notes",
+            type="primary",
+            use_container_width=True,
+        ):
+            pack_md = build_voice_agent_prompt_pack(
+                notes_markdown=st.session_state["notes_markdown"],
+                source_name=st.session_state["source_name"],
+                target_language=active_lang,
+            )
+            st.session_state["voice_agent_prompt_pack"] = pack_md
+            _bump_telemetry("voice_agent")
+            st.toast("Samvaad Agent prompt & KB generated!", icon="📋")
+
+        if st.session_state.get("voice_agent_prompt_pack"):
+            st.text_area(
+                "Copy into Sarvam Voice Agent Instructions / Knowledge Base",
+                value=st.session_state["voice_agent_prompt_pack"],
+                height=220,
+                key="va_prompt_preview",
+            )
+            st.download_button(
+                "⬇️ Download sriprep_agent_kb.md",
+                data=st.session_state["voice_agent_prompt_pack"],
+                file_name="sriprep_agent_kb.md",
+                mime="text/markdown",
+                use_container_width=True,
+            )
 
 
 # ==================== TAB 4: MASTERY & EXPORT ===============================

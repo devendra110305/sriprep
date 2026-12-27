@@ -52,8 +52,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Tenglish",
-        "ui_hint": "Full voice, translation, and Tenglish toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Tenglish toggle supported.",
     },
     "Tamil": {
         "code": "ta-IN",
@@ -63,8 +64,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Tanglish",
-        "ui_hint": "Full voice, translation, and Tanglish toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Tanglish toggle supported.",
     },
     "Hindi": {
         "code": "hi-IN",
@@ -74,8 +76,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Hinglish",
-        "ui_hint": "Full voice, translation, and Hinglish toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Hinglish toggle supported.",
     },
     "English": {
         "code": "en-IN",
@@ -85,8 +88,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": False,
+        "supports_voice_cloning": True,
         "roman_label": "English",
-        "ui_hint": "Full voice and Indian-English technical interview mode.",
+        "ui_hint": "Full voice, voice cloning, and Indian-English interview mode.",
     },
     "Kannada": {
         "code": "kn-IN",
@@ -96,8 +100,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Kanglish",
-        "ui_hint": "Full voice, translation, and Kanglish toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Kanglish toggle supported.",
     },
     "Malayalam": {
         "code": "ml-IN",
@@ -107,8 +112,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Manglish",
-        "ui_hint": "Full voice, translation, and Manglish toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Manglish toggle supported.",
     },
     "Bengali": {
         "code": "bn-IN",
@@ -118,8 +124,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Benglish",
-        "ui_hint": "Full voice, translation, and Romanized toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Romanized toggle supported.",
     },
     "Marathi": {
         "code": "mr-IN",
@@ -129,8 +136,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Marathi (Roman)",
-        "ui_hint": "Full voice, translation, and Romanized toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Romanized toggle supported.",
     },
     "Gujarati": {
         "code": "gu-IN",
@@ -140,8 +148,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Gujlish",
-        "ui_hint": "Full voice, translation, and Romanized toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Romanized toggle supported.",
     },
     "Punjabi": {
         "code": "pa-IN",
@@ -151,8 +160,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Punglish",
-        "ui_hint": "Full voice, translation, and Romanized toggle supported.",
+        "ui_hint": "Full voice, voice cloning, translation, and Romanized toggle supported.",
     },
     "Odia": {
         # CRITICAL ODIA RULE: od-IN for REST STT/TTS/Translate/Translit/DocAI, or-IN for Dictate.
@@ -163,8 +173,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": True,
         "supports_mayura": True,
         "supports_transliterate": True,
+        "supports_voice_cloning": True,
         "roman_label": "Odia (Roman)",
-        "ui_hint": "Full voice supported (auto-routes od-IN for REST/TTS and or-IN for Dictate).",
+        "ui_hint": "Full voice & cloning supported (auto-routes od-IN for REST/TTS and or-IN for Dictate).",
     },
     # --- Tier 2: Speech Input + Formal Translate + Document AI (3 languages) ---
     "Assamese": {
@@ -175,8 +186,9 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": False,
         "supports_mayura": False,
         "supports_transliterate": False,
+        "supports_voice_cloning": True,
         "roman_label": "Roman",
-        "ui_hint": "Voice input, formal translation (sarvam-translate:v1), and Document AI supported; optional English/Hindi audio playback available.",
+        "ui_hint": "Voice input, voice cloning, formal translation (sarvam-translate:v1), and Document AI supported; optional English/Hindi audio playback available.",
     },
     "Urdu": {
         "code": "ur-IN",
@@ -186,6 +198,7 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": False,
         "supports_mayura": False,
         "supports_transliterate": False,
+        "supports_voice_cloning": False,
         "roman_label": "Roman",
         "ui_hint": "Voice input, formal translation (sarvam-translate:v1), and Document AI supported; optional English/Hindi audio playback available.",
     },
@@ -197,6 +210,7 @@ LANGUAGES: dict[str, dict[str, Any]] = {
         "supports_tts": False,
         "supports_mayura": False,
         "supports_transliterate": False,
+        "supports_voice_cloning": False,
         "roman_label": "Roman",
         "ui_hint": "Voice input, formal translation (sarvam-translate:v1), and Document AI supported; optional English/Hindi audio playback available.",
     },
@@ -273,6 +287,8 @@ SARVAM_PRODUCTS: list[tuple[str, str]] = [
     ("mayura", "Mayura / Translate"),
     ("prism", "Sarvam Prism"),
     ("bulbul", "Bulbul TTS"),
+    ("voice_cloning", "Voice Cloning"),
+    ("voice_agent", "Voice Agent"),
 ]
 
 MIME_BY_EXT: dict[str, str] = {
@@ -1890,6 +1906,251 @@ def create_analytics_tracker(
     except Exception as exc:
         logger.warning("streamlit-fyr analytics unavailable (%s); continuing without telemetry DB.", exc)
         return SafeAnalytics(tracker=None, backend=backend)
+
+
+# ---------------------------------------------------------------------------
+# 9. Instant Voice Cloning (Sarvam Content Studio — client.voice_cloning)
+# ---------------------------------------------------------------------------
+
+def clamp_clone_text(text: str, max_chars: int = 950) -> str:
+    """Clamp voice-cloning text cleanly under the 1,000-character REST API limit."""
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    if not cleaned:
+        return ""
+    if len(cleaned) <= max_chars:
+        return cleaned
+    trimmed = cleaned[:max_chars].rsplit(" ", 1)[0].strip()
+    return trimmed if trimmed else cleaned[:max_chars]
+
+
+def create_cloned_voice(
+    audio_bytes: bytes,
+    voice_name: str,
+    language_code: str,
+    filename: str = "reference.wav",
+) -> dict[str, Any]:
+    """Create a Sarvam Instant Cloned Voice from a 10-15s WAV/MP3 sample."""
+    if not audio_bytes:
+        raise ValueError("No reference audio provided. Record or upload a 10-15s clip.")
+    clean_name = (voice_name or "").strip()
+    if not clean_name:
+        raise ValueError("Please give your cloned study voice a name.")
+
+    meta = get_language_meta(language_code)
+    if not meta.get("supports_voice_cloning"):
+        raise ValueError(
+            f"{meta['name']} ({meta['code']}) is not yet supported for Instant Voice Cloning. "
+            "Choose one of the 12 supported Indian languages."
+        )
+
+    safe_filename = Path(filename or "reference.wav").name
+    buf = BytesIO(audio_bytes)
+    buf.name = safe_filename
+
+    client = get_client()
+    resp = client.voice_cloning.create_voice(
+        file=buf,
+        name=clean_name,
+        language=meta["code"],
+        style="conversational",
+        remove_background_noise=True,
+    )
+    data = getattr(resp, "data", None)
+    voice_id = str(getattr(data, "voice_id", "") or "").strip()
+    if not voice_id:
+        raise RuntimeError("Voice Cloning API did not return a voice_id.")
+
+    return {
+        "voice_id": voice_id,
+        "reference_text": str(getattr(data, "reference_text", "") or ""),
+        "name": clean_name,
+        "language": meta["code"],
+        "status": str(getattr(data, "status", "ready") or "ready"),
+    }
+
+
+def list_cloned_voices() -> list[dict[str, Any]]:
+    """List workspace cloned voices safely; returns [] on error."""
+    try:
+        client = get_client()
+        resp = client.voice_cloning.list_voices(limit=50)
+        data = getattr(resp, "data", None)
+        voices = getattr(data, "voices", None) or []
+        normalized: list[dict[str, Any]] = []
+        for v in voices:
+            vid = str(getattr(v, "id", "") or "").strip()
+            if not vid:
+                continue
+            normalized.append(
+                {
+                    "id": vid,
+                    "name": str(getattr(v, "name", vid) or vid),
+                    "language": str(getattr(v, "language", "") or ""),
+                    "status": str(getattr(v, "status", "") or ""),
+                    "sample_duration_seconds": getattr(v, "sample_duration_seconds", None),
+                }
+            )
+        return normalized
+    except Exception as exc:
+        logger.warning("Could not list cloned voices: %s", exc)
+        return []
+
+
+def delete_cloned_voice(voice_id: str) -> bool:
+    """Delete a workspace cloned voice by ID to free Starter-plan slots."""
+    clean_id = (voice_id or "").strip()
+    if not clean_id:
+        raise ValueError("voice_id is required to delete a cloned voice.")
+    client = get_client()
+    client.voice_cloning.delete_voice(clean_id)
+    return True
+
+
+def synthesize_cloned_speech(
+    text: str,
+    voice_id: str,
+    language_code: str | None = None,
+) -> bytes:
+    """Synthesize WAV audio using an existing cloned voice_id (never passes ref_audio)."""
+    clean_id = (voice_id or "").strip()
+    if not clean_id:
+        raise ValueError("A valid cloned voice_id is required.")
+
+    clamped = clamp_clone_text(text, max_chars=950)
+    if not clamped:
+        raise ValueError("Cannot synthesize empty text.")
+
+    kwargs: dict[str, Any] = {
+        "text": clamped,
+        "voice_id": clean_id,
+        "output_audio_codec": "wav",
+    }
+    if language_code:
+        meta = get_language_meta(language_code)
+        if not meta.get("supports_voice_cloning"):
+            raise ValueError(
+                f"{meta['name']} ({meta['code']}) does not support Voice Cloning playback."
+            )
+        kwargs["language_code"] = meta["code"]
+
+    client = get_client()
+    resp = client.voice_cloning.convert(**kwargs)
+    b64_audio = getattr(resp, "audio_b64", None) or getattr(resp, "audio", None) or ""
+    if not b64_audio:
+        raise RuntimeError("Voice Cloning convert endpoint returned empty audio.")
+    return base64.b64decode(b64_audio)
+
+
+# ---------------------------------------------------------------------------
+# 10. Sarvam Voice Agents (Samvaad) — Config & Notes-to-KB Bridge
+# ---------------------------------------------------------------------------
+
+def _read_config_value(key: str) -> str:
+    """Read an optional config value from env or Streamlit secrets, ignoring placeholders."""
+    raw = (os.environ.get(key) or "").strip()
+    if not raw:
+        try:
+            import streamlit as st
+
+            raw = str(st.secrets.get(key) or "").strip()
+        except Exception:
+            raw = ""
+    low = raw.lower()
+    if not raw or low.startswith("<") or low.startswith("your_"):
+        return ""
+    return raw
+
+
+def _is_valid_widget_html(snippet: str) -> bool:
+    """Return True only when snippet looks like real Samvaad HTML/JS widget code."""
+    cleaned = (snippet or "").strip()
+    if not cleaned or cleaned.startswith("#"):
+        return False
+    low = cleaned.lower()
+    return ("<sarvam-widget" in low) or ("<script" in low) or ("<iframe" in low)
+
+
+def get_voice_agent_config() -> dict[str, str]:
+    """Return configured Sarvam Voice Agent keys/embed HTML without exposing secrets."""
+    return {
+        "embed_html": _read_config_value("SARVAM_VOICE_AGENT_EMBED_HTML"),
+        "api_key": _read_config_value("SARVAM_VOICE_AGENT_API_KEY"),
+        "app_id": _read_config_value("SARVAM_VOICE_AGENT_APP_ID"),
+        "org_id": _read_config_value("SARVAM_VOICE_AGENT_ORG_ID"),
+        "workspace_id": _read_config_value("SARVAM_VOICE_AGENT_WORKSPACE_ID"),
+        "url": _read_config_value("SARVAM_VOICE_AGENT_URL"),
+    }
+
+
+def build_voice_agent_embed_html(
+    config: dict[str, str] | None = None,
+    user_id: str = "sriprep-learner",
+    button_text: str = "Start Viva Call",
+) -> str | None:
+    """Return validated Samvaad embed HTML from secrets/env, auto-building from 4 keys if needed."""
+    cfg = config if config is not None else get_voice_agent_config()
+
+    raw_embed = (cfg.get("embed_html") or "").strip()
+    if _is_valid_widget_html(raw_embed):
+        return raw_embed
+
+    api_key = (cfg.get("api_key") or "").strip()
+    app_id = (cfg.get("app_id") or "").strip()
+    org_id = (cfg.get("org_id") or "").strip()
+    workspace_id = (cfg.get("workspace_id") or "").strip()
+
+    if api_key and app_id and org_id and workspace_id:
+        esc = lambda val: html_lib.escape(val, quote=True)
+        return (
+            '<script src="https://cdn.jsdelivr.net/npm/@sarvam/voice-agents-embed@1.0.0"></script>\n'
+            "<sarvam-widget\n"
+            f'  api-key="{esc(api_key)}"\n'
+            f'  app-id="{esc(app_id)}"\n'
+            f'  org-id="{esc(org_id)}"\n'
+            f'  workspace-id="{esc(workspace_id)}"\n'
+            f'  user-id="{esc(user_id or "sriprep-learner")}"\n'
+            f'  button-text="{esc(button_text or "Start Viva Call")}"\n'
+            '  interaction-type="call"\n'
+            '  background-color="#ffffff"\n'
+            '  foreground-color="#ebebeb50"\n'
+            '  accent-color="#000000"\n'
+            "/>"
+        )
+
+    return None
+
+
+def build_voice_agent_prompt_pack(
+    notes_markdown: str,
+    source_name: str,
+    target_language: str,
+) -> str:
+    """Generate a ready-to-paste Samvaad Voice Agent system prompt & KB Markdown file."""
+    meta = get_language_meta(target_language)
+    lang_name = meta["name"]
+    clean_source = (source_name or "Uploaded Study Notes").strip()
+    trimmed_notes = (notes_markdown or "").strip()[:16000]
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    return (
+        f"# SriPrep — Sarvam Voice Agent (Samvaad) Knowledge Base & Prompt\n\n"
+        f"- **Generated:** {timestamp}\n"
+        f"- **Study Document:** {clean_source}\n"
+        f"- **Primary Language:** {lang_name} ({meta['native_name']}, `{meta['code']}`)\n\n"
+        "## System Prompt (Paste into Sarvam Voice Agent Instructions)\n\n"
+        f"You are **SriPrep**, a warm, sharp, real-time AI mock-interview mentor conducting a live viva call "
+        f"based strictly on **{clean_source}**.\n\n"
+        "### Behavior Rules\n"
+        f"1. Speak naturally in **{lang_name}** (code-mixing English technical terms cleanly).\n"
+        "2. Ask **one crisp viva question at a time**—never monologue.\n"
+        "3. Allow interruptions naturally; if the learner pauses or asks for a hint, give one concise nudge.\n"
+        "4. After each answer, briefly confirm what was accurate, highlight one missing nuance from the Knowledge Base, "
+        "and decide whether to probe deeper (`ask_followup`), simplify (`reteach_basics`), or move to a new concept (`advance_topic`).\n"
+        "5. Do NOT invent facts outside the Knowledge Base below.\n\n"
+        "---\n\n"
+        f"## Knowledge Base — {clean_source}\n\n"
+        f"{trimmed_notes}\n"
+    )
 
 
 if __name__ == "__main__":

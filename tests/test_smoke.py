@@ -28,8 +28,71 @@ class TestSarvamNativeOnly(unittest.TestCase):
         )
         self.assertEqual(
             [key for key, _ in sp.SARVAM_PRODUCTS],
-            ["doc_ai", "sarvam_105b", "saaras", "dictate", "mayura", "prism", "bulbul"],
+            [
+                "doc_ai",
+                "sarvam_105b",
+                "saaras",
+                "dictate",
+                "mayura",
+                "prism",
+                "bulbul",
+                "voice_cloning",
+                "voice_agent",
+            ],
         )
+
+    def test_voice_cloning_capability_matrix_and_clamp(self) -> None:
+        supported = [
+            name for name, meta in sp.LANGUAGES.items() if meta.get("supports_voice_cloning")
+        ]
+        unsupported = [
+            meta["code"] for meta in sp.LANGUAGES.values() if not meta.get("supports_voice_cloning")
+        ]
+        self.assertEqual(len(supported), 12)
+        self.assertIn("Assamese", supported)
+        self.assertEqual(sorted(unsupported), ["sa-IN", "ur-IN"])
+
+        long_text = "word " * 300
+        self.assertGreater(len(long_text), 1000)
+        clamped = sp.clamp_clone_text(long_text, max_chars=950)
+        self.assertLessEqual(len(clamped), 950)
+        self.assertGreater(len(clamped), 900)
+
+    def test_voice_agent_prompt_pack(self) -> None:
+        pack = sp.build_voice_agent_prompt_pack(
+            notes_markdown="# ACID\nAtomicity, Consistency, Isolation, Durability.",
+            source_name="dbms_and_sql_internals.pdf",
+            target_language="Telugu",
+        )
+        self.assertIn("dbms_and_sql_internals.pdf", pack)
+        self.assertIn("Telugu", pack)
+        self.assertIn("Knowledge Base", pack)
+        self.assertIn("Atomicity", pack)
+
+    def test_build_voice_agent_embed_html_and_markdown_rejection(self) -> None:
+        # Reject plain Markdown prompts even if accidentally placed in EMBED_HTML
+        self.assertIsNone(
+            sp.build_voice_agent_embed_html(
+                config={"embed_html": "# SriPrep — Sarvam Voice Agent Knowledge Base"}
+            )
+        )
+        # Auto-build valid <sarvam-widget> HTML from the 4 structured keys (fake test values only)
+        built = sp.build_voice_agent_embed_html(
+            config={
+                "embed_html": "# accidental markdown",
+                "api_key": "fake_test_key",
+                "app_id": "test-app-123",
+                "org_id": "test-org-456",
+                "workspace_id": "test-ws-789",
+            },
+            user_id='learner"1',
+        )
+        self.assertIsNotNone(built)
+        self.assertIn("<script", built or "")
+        self.assertIn("<sarvam-widget", built or "")
+        self.assertIn('button-text="Start Viva Call"', built or "")
+        self.assertIn("test-app-123", built or "")
+        self.assertIn("learner&quot;1", built or "")
 
 
 class TestFourteenLanguageRegistry(unittest.TestCase):

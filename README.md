@@ -22,6 +22,8 @@ Every AI feature runs exclusively on current first-party Sarvam AI models via `s
 | **Mayura / Translate** | `mayura:v1` / `sarvam-translate:v1` | Bilingual translation, Romanized toggle & language detection |
 | **Sarvam Prism** | `sarvam-prism` (`decisions.create`) | Calibrated Readiness %, Accuracy %, Mastery & next-step routing |
 | **Bulbul TTS** | `bulbul:v4-flash` (fallback `bulbul:v3`) | Low-latency spoken questions & mentor feedback (`shubh`/`aditya`/`ritu`/`priya`) |
+| **Instant Voice Cloning** | `client.voice_cloning` (`create_voice`/`convert`) | Clone your own study voice (consent-gated) across 12 languages (11 Tier-1 + Assamese) |
+| **Voice Agents (Samvaad)** | Web Widget embed + KB exporter | Real-time interruptible mock-interview call grounded in active PDF notes |
 
 ---
 
@@ -91,6 +93,10 @@ Create `.streamlit/secrets.toml` (already gitignored — **never commit it!**) o
 SARVAM_API_KEY = "your_indus_api_key_here"
 SRIPREP_PUBLIC_URL = "https://your-app.streamlit.app"
 ADMIN_EMAILS = "you@example.com"
+
+# Optional: Sarvam Voice Agents (Samvaad) live mock-interview embed
+SARVAM_VOICE_AGENT_EMBED_HTML = "<script src='...'></script>"
+# or SARVAM_VOICE_AGENT_URL = "https://..."
 
 [auth]
 redirect_uri = "http://localhost:8501/oauth2callback"
