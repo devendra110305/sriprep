@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 340 76" width="340" height="76" role="img" aria-label="SriPrep — Voice-First AI Study &amp; Mock-Interview Mentor">
+  <defs>
+    <linearGradient id="sri-mark-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F05A1E" />
+      <stop offset="52%" stop-color="#EC4899" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+    <linearGradient id="sri-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F97316" />
+      <stop offset="100%" stop-color="#6366F1" />
+    </linearGradient>
+  </defs>
+
+  <!-- Theme-safe dark slate pill container so logo & wordmark read cleanly on both GitHub Light and Dark Mode -->
+  <rect x="1" y="1" width="338" height="74" rx="18" fill="#0F172A" stroke="url(#sri-ring)" stroke-width="1.5" />
+
+  <!-- Icon mark matching pwa/icon.svg palette + graduation cap + voice waveform -->
+  <g transform="translate(12, 10)">
+    <rect width="56" height="56" rx="14" fill="url(#sri-mark-bg)" />
+    <!-- Graduation cap motif from pwa/icon.svg -->
+    <path d="M28 12 L48 22 L28 32 L8 22 Z" fill="#FFFFFF" />
+    <path d="M16 27 V36 C16 39.5 21.4 42 28 42 C34.6 42 40 39.5 40 36 V27 L28 33 Z" fill="#F8FAFC" fill-opacity="0.92" />
+    <!-- Voice waveform spark bars integrated below/right -->
+    <rect x="44" y="24" width="2.6" height="14" rx="1.3" fill="#FDE047" />
+    <circle cx="45.3" cy="40.5" r="2.8" fill="#FDE047" />
+    <!-- Subtle voice bars along bottom -->
+    <rect x="21" y="46.5" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.75" />
+    <rect x="26.8" y="45" width="2.4" height="7.5" rx="1.2" fill="#FFFFFF" />
+    <rect x="32.6" y="46.5" width="2.4" height="4.5" rx="1.2" fill="#FFFFFF" fill-opacity="0.75" />
+  </g>
+
+  <!-- Wordmark (pure vector-friendly system sans fallback, zero external fonts) -->
+  <text x="82" y="41" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="31" font-weight="800" letter-spacing="-0.6">
+    <tspan fill="#F8FAFC">Sri</tspan><tspan fill="#F97316">Prep</tspan>
+  </text>
+
+  <!-- Subtitle -->
+  <text x="83" y="59" font-family="Segoe UI, Arial, Helvetica, sans-serif" font-size="11.5" font-weight="600" fill="#94A3B8" letter-spacing="0.35">
+    VOICE-FIRST AI MENTOR · 14 LANGUAGES
+  </text>
+
+  <!-- Compact live status dot -->
+  <circle cx="312" cy="24" r="4" fill="#22C55E" />
+</svg>
