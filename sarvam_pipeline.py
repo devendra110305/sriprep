@@ -38,6 +38,9 @@ load_dotenv()
 
 logger = logging.getLogger("sriprep")
 
+PROJECT_ROOT = Path(__file__).resolve().parent
+DEFAULT_TELEMETRY_DB = PROJECT_ROOT / "sriprep_telemetry.db"
+
 # ---------------------------------------------------------------------------
 # 14-Language Structured Capability Registry
 # ---------------------------------------------------------------------------
@@ -317,6 +320,20 @@ def set_api_key_override(api_key: str | None) -> None:
         _client_key_fingerprint = None
 
 
+def _safe_secret(key: str, default: Any = None) -> Any:
+    """Safely read a key from Streamlit secrets without raising if secrets.toml is absent."""
+    try:
+        import streamlit as st
+
+        secrets_obj = getattr(st, "secrets", None)
+        if secrets_obj is None:
+            return default
+        val = secrets_obj.get(key, default)
+        return default if val is None else val
+    except Exception:
+        return default
+
+
 def _get_api_key() -> str:
     """Load SARVAM_API_KEY from env, runtime override, or Streamlit Cloud secrets."""
     key = (os.environ.get("SARVAM_API_KEY") or "").strip()
@@ -326,14 +343,9 @@ def _get_api_key() -> str:
     if _api_key_override:
         return _api_key_override
 
-    try:
-        import streamlit as st
-
-        secret_val = st.secrets.get("SARVAM_API_KEY")
-        if secret_val and str(secret_val).strip():
-            return str(secret_val).strip()
-    except Exception:
-        pass
+    secret_val = _safe_secret("SARVAM_API_KEY")
+    if secret_val and str(secret_val).strip():
+        return str(secret_val).strip()
 
     raise MissingAPIKeyError(
         "SARVAM_API_KEY is not configured. Add it to your local .env file "
@@ -354,14 +366,9 @@ def get_public_app_url() -> str:
     url = (os.environ.get("SRIPREP_PUBLIC_URL") or "").strip()
     if url:
         return url
-    try:
-        import streamlit as st
-
-        secret_url = st.secrets.get("SRIPREP_PUBLIC_URL")
-        if secret_url and str(secret_url).strip():
-            return str(secret_url).strip()
-    except Exception:
-        pass
+    secret_url = _safe_secret("SRIPREP_PUBLIC_URL")
+    if secret_url and str(secret_url).strip():
+        return str(secret_url).strip()
     return "http://localhost:8501"
 
 
@@ -1801,12 +1808,7 @@ def is_valid_auth_config(auth_cfg: Any) -> bool:
 
 def has_auth_secrets() -> bool:
     """Return True if [auth] OIDC config has real non-placeholder values (never prints values)."""
-    try:
-        import streamlit as st
-
-        return is_valid_auth_config(st.secrets.get("auth"))
-    except Exception:
-        return False
+    return is_valid_auth_config(_safe_secret("auth"))
 
 
 def get_admin_emails(raw_override: str | None = None) -> set[str]:
@@ -1816,12 +1818,7 @@ def get_admin_emails(raw_override: str | None = None) -> set[str]:
     else:
         raw = (os.environ.get("ADMIN_EMAILS") or "").strip()
         if not raw:
-            try:
-                import streamlit as st
-
-                raw = str(st.secrets.get("ADMIN_EMAILS") or "").strip()
-            except Exception:
-                raw = ""
+            raw = str(_safe_secret("ADMIN_EMAILS", "") or "").strip()
     return {email.strip().lower() for email in raw.split(",") if email.strip()}
 
 
@@ -1889,7 +1886,7 @@ class SafeAnalytics:
 
 
 def create_analytics_tracker(
-    db_path: str = "sriprep_telemetry.db",
+    db_path: str | Path = DEFAULT_TELEMETRY_DB,
     backend: Any = None,
     auto_init: bool = True,
 ) -> SafeAnalytics:
@@ -1897,7 +1894,7 @@ def create_analytics_tracker(
     try:
         from streamlit_fyr import SQLiteBackend, Tracker
 
-        active_backend = backend if backend is not None else SQLiteBackend(db_path)
+        active_backend = backend if backend is not None else SQLiteBackend(str(db_path))
         tracker = Tracker(app_name="sriprep", backend=active_backend)
         safe = SafeAnalytics(tracker=tracker, backend=active_backend)
         if auto_init:
@@ -2049,12 +2046,7 @@ def _read_config_value(key: str) -> str:
     """Read an optional config value from env or Streamlit secrets, ignoring placeholders."""
     raw = (os.environ.get(key) or "").strip()
     if not raw:
-        try:
-            import streamlit as st
-
-            raw = str(st.secrets.get(key) or "").strip()
-        except Exception:
-            raw = ""
+        raw = str(_safe_secret(key, "") or "").strip()
     low = raw.lower()
     if not raw or low.startswith("<") or low.startswith("your_"):
         return ""

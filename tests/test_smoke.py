@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import sample_data
 import sarvam_pipeline as sp
@@ -278,10 +279,37 @@ class TestLoginGateAndSafeAnalytics(unittest.TestCase):
             sp.is_valid_auth_config(
                 {
                     "client_id": "123456789.apps.googleusercontent.com",
-                    "client_secret": "GOCSPX-realSecretExampleValue",
+                    "client_secret": "fake-google-secret-for-unit-test",
                 }
             )
         )
+
+    def test_safe_secret_and_missing_auth_guest_safety(self) -> None:
+        class MissingSecrets:
+            def get(self, key: str, default=None):
+                raise RuntimeError("No secrets.toml found")
+
+        with patch("streamlit.secrets", MissingSecrets()), patch.dict(
+            "os.environ", {}, clear=True
+        ):
+            self.assertEqual(sp._safe_secret("OPTIONAL_KEY", "fallback"), "fallback")
+            self.assertFalse(sp.has_auth_secrets())
+            self.assertEqual(sp.get_admin_emails(), set())
+            self.assertEqual(sp._read_config_value("SARVAM_VOICE_AGENT_APP_ID"), "")
+
+        with patch("streamlit.secrets", {"OPTIONAL_KEY": "ok_value"}):
+            self.assertEqual(sp._safe_secret("OPTIONAL_KEY", "fallback"), "ok_value")
+            self.assertEqual(sp._safe_secret("ABSENT_KEY", "fallback"), "fallback")
+            self.assertFalse(sp.has_auth_secrets())
+
+    def test_linux_safe_absolute_paths(self) -> None:
+        self.assertTrue(sp.PROJECT_ROOT.is_absolute())
+        self.assertTrue(sp.DEFAULT_TELEMETRY_DB.is_absolute())
+        self.assertEqual(sp.DEFAULT_TELEMETRY_DB.parent, sp.PROJECT_ROOT)
+        self.assertTrue(sample_data.PDFS_DIR.is_absolute())
+        for pdf_path in sample_data.discover_bundled_pdfs():
+            self.assertTrue(pdf_path.is_absolute())
+            self.assertTrue(pdf_path.exists())
 
     def test_admin_emails_case_insensitive_and_trimmed(self) -> None:
         raw = "  Admin@Example.com , second@TEAM.org  "

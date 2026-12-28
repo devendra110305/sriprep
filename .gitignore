@@ -231,3 +231,4 @@ sriprep_telemetry.db-shm
 # Local demo video & temporary recording assets
 demo_assets/
 demo_day2.mp4
+demo_video/

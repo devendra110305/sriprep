@@ -20,6 +20,7 @@ from sample_data import (
 )
 from sarvam_pipeline import (
     BULBUL_SPEAKERS,
+    DEFAULT_TELEMETRY_DB,
     FLASHCARD_MODELS,
     FULL_CONTEXT_CHAR_LIMIT,
     FULL_CONTEXT_LABEL,
@@ -90,7 +91,7 @@ except Exception as _st_yled_exc:
 
 # Cache ONLY the SQLiteBackend (no widgets) so streamlit-fyr CookieManager runs outside cache.
 @st.cache_resource
-def _get_analytics_backend(db_path: str = "sriprep_telemetry.db"):
+def _get_analytics_backend(db_path: str = str(DEFAULT_TELEMETRY_DB)):
     try:
         from streamlit_fyr import SQLiteBackend
 
@@ -101,7 +102,7 @@ def _get_analytics_backend(db_path: str = "sriprep_telemetry.db"):
 
 
 analytics = create_analytics_tracker(
-    db_path="sriprep_telemetry.db",
+    db_path=str(DEFAULT_TELEMETRY_DB),
     backend=_get_analytics_backend(),
     auto_init=True,
 )
@@ -133,7 +134,17 @@ st.markdown(
                      'Noto Sans Bengali', 'Noto Sans Gujarati', 'Noto Sans Gurmukhi',
                      'Noto Sans Oriya', 'Noto Nastaliq Urdu', sans-serif !important;
       }
-      .block-container { padding-top: 1.25rem !important; padding-bottom: 2.5rem !important; max-width: 1240px; }
+      .block-container {
+        padding-top: 1.25rem !important;
+        padding-bottom: 2.5rem !important;
+        max-width: 1240px;
+        box-sizing: border-box;
+      }
+      .sri-hero-box, .sri-card, .sri-qcard, .sri-welcome,
+      .sri-kpi, .sri-kpi-ring, .sri-flashcard, .sri-cert-frame, .sri-login-card {
+        max-width: 100%;
+        box-sizing: border-box;
+      }
       footer { visibility: hidden; height: 0; }
 
       @keyframes sri-pulse {
@@ -348,9 +359,25 @@ st.markdown(
       button[data-baseweb="tab"] { font-weight: 700 !important; font-size: 0.91rem !important; padding: 0.62rem 0.95rem !important; }
 
       @media (max-width: 768px) {
-        .sri-stepper { flex-wrap: wrap; gap: 0.45rem; }
+        .block-container {
+          padding-left: 0.75rem !important;
+          padding-right: 0.75rem !important;
+          overflow-x: hidden;
+        }
+        .sri-hero-box { padding: 1rem 0.95rem; }
+        .sri-hero-top { gap: 0.6rem; }
+        .sri-brand { flex-wrap: wrap; gap: 0.65rem; }
+        .sri-title { font-size: 1.55rem; }
+        .sri-tagline { font-size: 0.84rem; }
+        .sri-stepper { flex-wrap: wrap; gap: 0.45rem; padding: 0.55rem 0.7rem; }
+        .sri-node { white-space: normal; font-size: 0.74rem; }
         .sri-connector { display: none; }
         .sri-sprint-grid { grid-template-columns: 1fr; }
+        .sri-flashcard { padding: 2rem 1rem; min-height: 175px; }
+        .sri-question-text { font-size: 1.08rem; }
+        .sri-login-card { margin: 2rem auto; padding: 1.5rem 1.1rem; }
+        button[data-baseweb="tab"] { font-size: 0.8rem !important; padding: 0.5rem 0.62rem !important; }
+        .stTabs [data-baseweb="tab-list"] { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
       }
     </style>
     """,
@@ -618,8 +645,11 @@ def _handle_api_error(action: str, exc: Exception) -> None:
     if isinstance(exc, MissingAPIKeyError):
         st.error(f"🔑 **API Key Missing:** {exc}")
     elif isinstance(exc, TimeoutError):
-        st.error(f"⏱️ **{action} timed out:** {exc} Please retry with a smaller file.")
+        st.error(f"⏱️ **{action} timed out:** {exc} Please retry with a smaller file or shorter clip.")
+    elif isinstance(exc, (ConnectionError, OSError)):
+        st.error(f"🌐 **Network error during {action}:** Could not reach Sarvam AI. Please check connectivity and retry.")
     else:
+        logger.warning("API error during %s: %s", action, exc)
         st.error(f"⚠️ **{action} failed:** {exc}")
 
 
@@ -1946,11 +1976,12 @@ with tab_agent:
             embed_html
             if ("<!doctype" in embed_html.lower() or "<html" in embed_html.lower())
             else (
-                '<!DOCTYPE html><html><head><meta charset="UTF-8" /></head>'
-                '<body style="margin:0; padding:16px; min-height:460px; background:#0f172a; '
-                'border-radius:14px; display:flex; flex-direction:column; align-items:center; '
-                'justify-content:center; font-family:system-ui,sans-serif; color:#e2e8f0; '
-                'box-sizing:border-box;">\n'
+                '<!DOCTYPE html><html><head><meta charset="UTF-8" />'
+                '<meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>'
+                '<body style="margin:0; padding:16px; width:100%; max-width:100%; min-height:460px; '
+                'background:#0f172a; border-radius:14px; display:flex; flex-direction:column; '
+                'align-items:center; justify-content:center; font-family:system-ui,sans-serif; '
+                'color:#e2e8f0; box-sizing:border-box; overflow:hidden;">\n'
                 f"{embed_html}\n"
                 "</body></html>"
             )
@@ -2082,7 +2113,9 @@ if tab_admin is not None:
                 logger.warning("make_dashboard_page fallback triggered: %s", exc)
 
         if not rendered_dash:
-            db_path = Path("sriprep_telemetry.db")
+            if analytics.backend is None:
+                st.caption("ℹ️ Optional analytics backend (`streamlit-fyr`) is not active; core study features are unaffected.")
+            db_path = DEFAULT_TELEMETRY_DB
             if db_path.exists():
                 try:
                     with sqlite3.connect(db_path) as conn:
