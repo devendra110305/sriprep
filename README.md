@@ -244,12 +244,12 @@ See [HACKATHON_EVIDENCE.md](HACKATHON_EVIDENCE.md) for the complete command outp
 
 Reconstructed directly from `git log --format='%h %ad %s'`:
 
-| Date | Commit(s) | Milestone |
+| Day | Commit(s) | Milestone |
 | :--- | :--- | :--- |
-| **Day 1 · 25 Dec 2026** | `635134a`, `c5eb5fb`, `12f8723` | Initial commit, workspace setup, and working Sarvam 105B viva drill generator |
-| **Day 2 · 26 Dec 2026** | `3929792`, `b80372c` | Expanded to 14 Indian languages, 100% Sarvam-native stack (removed third-party models), 3-round sprint + SVG certificate, optional Google OIDC, Day 2 demo link |
-| **Day 3 · 27 Dec 2026** | `22d66c6` | Integrated Sarvam Voice Agent (Samvaad) live mock-interview widget and Instant Voice Cloning |
-| **Day 4 · 28 Dec 2026** | `3dd6a06`, `72de4f5`, `fcbf387` | Streamlit Community Cloud deployment hardening, mobile CSS responsiveness, Dev Container config, live HTTPS URL, and final 3:26 demo video link |
+| **Day 1 · 25 Dec 2026** | [`635134a`](https://github.com/devendra110305/sriprep/commit/635134a), [`c5eb5fb`](https://github.com/devendra110305/sriprep/commit/c5eb5fb), [`12f8723`](https://github.com/devendra110305/sriprep/commit/12f8723) | Initial commit, workspace setup, and working Sarvam 105B viva drill generator |
+| **Day 2 · 26 Dec 2026** | [`3929792`](https://github.com/devendra110305/sriprep/commit/3929792), [`b80372c`](https://github.com/devendra110305/sriprep/commit/b80372c) | Expanded to 14 Indian languages, Sarvam-native AI stack (removed third-party models), 3-round sprint + SVG certificate, optional Google OIDC, Day 2 demo link |
+| **Day 3 · 27 Dec 2026** | [`22d66c6`](https://github.com/devendra110305/sriprep/commit/22d66c6) | Integrated Sarvam Voice Agent (Samvaad) live mock-interview widget and Instant Voice Cloning |
+| **Day 4 · 28 Dec 2026** | [`3dd6a06`](https://github.com/devendra110305/sriprep/commit/3dd6a06), [`72de4f5`](https://github.com/devendra110305/sriprep/commit/72de4f5), [`fcbf387`](https://github.com/devendra110305/sriprep/commit/fcbf387) | Hardened for Streamlit Community Cloud (HTTPS + Guest Mode), deployed live app, published 3:26 final demo video, and added `HACKATHON_EVIDENCE.md` |
 
 **Next:** Keep the Streamlit Cloud app warm for judging, complete native-speaker copy review across Tier-2 languages, and rotate the scoped Samvaad widget key after judging closes.
 
