@@ -1,4 +1,4 @@
-<p align="left">
+<p align="center">
   <img src="assets/sriprep-logo.svg" alt="SriPrep — Voice-First AI Study &amp; Mock-Interview Mentor" height="64" />
 </p>
 
