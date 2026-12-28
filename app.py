@@ -29,6 +29,16 @@ from certificate_service import (
     verify_certificate_by_id,
     verify_certificate_payload,
 )
+from managed_agent_client import (
+    MAX_STUDY_CONTEXT_CHARS,
+    build_client as build_cowork_client,
+    format_managed_agent_error,
+    get_managed_agent_config,
+    load_agent as load_cowork_agent,
+    start_session as start_cowork_session,
+    stream_clarify_answer as stream_cowork_clarify_answer,
+    stream_turn_deltas as stream_cowork_deltas,
+)
 from voice_assistant import (
     clear_messages as va_clear_messages,
     export_transcript_markdown as va_export_markdown,
@@ -714,6 +724,11 @@ def _init_state() -> None:
         "va_guest_messages": [],
         "va_pending_prompt": "",
         "va_last_voice_hash": "",
+        # Sarvam Managed Agents (Cowork) Study Planner
+        "cowork_session": None,
+        "cowork_session_id": "",
+        "cowork_messages": [],
+        "cowork_pending_clarify": None,
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -1231,6 +1246,7 @@ tab_titles = [
     "🗣️ Notes & Clone",
     "🤖 AI Voice Assistant",
     "📞 Live Voice Agent",
+    "Study Planner (Cowork)",
     "🗂️ Session History",
     "🎓 Certificates",
     "📊 Mastery & Export",
@@ -2808,6 +2824,187 @@ elif active_view == "📞 Live Voice Agent":
                 file_name="sriprep_agent_kb.md",
                 mime="text/markdown",
                 use_container_width=True,
+            )
+
+
+# =================== STUDY PLANNER (COWORK) =================================
+elif active_view == "Study Planner (Cowork)":
+    analytics.page("study_planner_cowork")
+    st.markdown("### 🗓️ Study Planner (Cowork · Sarvam Managed Agents)")
+    st.caption(
+        "Multi-turn study-plan & interview-prep agent powered by **`sarvam-managed-agents`** "
+        "(persistent session per browser tab with live token streaming)."
+    )
+
+    try:
+        _st_secrets = st.secrets
+    except Exception:
+        _st_secrets = None
+    cowork_cfg = get_managed_agent_config(secrets=_st_secrets)
+
+    if not cowork_cfg["configured"]:
+        missing_bits = []
+        if not cowork_cfg["has_api_key"]:
+            missing_bits.append("`SARVAM_API_KEY`")
+        if not cowork_cfg["has_agent_id"]:
+            missing_bits.append("`SARVAM_MANAGED_AGENT_ID`")
+        st.info(
+            f"**Study Planner (Cowork) is not configured yet** (missing {', '.join(missing_bits)}). "
+            "All other SriPrep views remain unaffected.\n\n"
+            "**Setup (2 steps):**\n"
+            "1. Run `.\\.venv\\Scripts\\python.exe scripts\\setup_cowork_agent.py` once "
+            "(or create, save a version, and deploy an agent in the Sarvam dashboard).\n"
+            "2. Set `SARVAM_MANAGED_AGENT_ID` in your local `.env` or Streamlit Cloud **App Settings → Secrets**."
+        )
+    else:
+        st.markdown("**Starter prompt ideas (read-only):**")
+        st.markdown(
+            "- *Build a 7-day revision plan from my loaded notes*\n"
+            "- *Give me 5 high-yield interview questions to drill first*\n"
+            "- *Break today's topic into three 20-minute voice drills*"
+        )
+
+        cw_msgs: list[dict[str, str]] = st.session_state.setdefault("cowork_messages", [])
+        for cw_msg in cw_msgs:
+            with st.chat_message(cw_msg["role"]):
+                st.markdown(cw_msg["content"])
+
+        pending_clarify = st.session_state.get("cowork_pending_clarify")
+        if isinstance(pending_clarify, dict) and pending_clarify.get("questions"):
+            with st.form("cowork_clarify_form", clear_on_submit=False):
+                st.markdown("##### Quick questions from your Study Planner")
+                clarify_answers: dict[str, Any] = {}
+                for q in pending_clarify["questions"]:
+                    qid = str(q.get("id") or q.get("prompt") or "")
+                    qprompt = str(q.get("prompt") or "Choose an option")
+                    choices = [str(c) for c in (q.get("choices") or [])]
+                    if choices:
+                        clarify_answers[qid] = st.radio(
+                            qprompt,
+                            options=choices,
+                            key=f"cw_clar_{qid}",
+                        )
+                    else:
+                        clarify_answers[qid] = st.text_input(
+                            qprompt,
+                            key=f"cw_clar_{qid}",
+                        )
+                clar_submit = st.form_submit_button("Generate My Plan", type="primary", use_container_width=True)
+
+            if clar_submit and st.session_state.get("cowork_session") is not None:
+                try:
+                    clarify_next: list[dict[str, Any]] = []
+                    with st.chat_message("assistant"):
+                        reply_text = st.write_stream(
+                            stream_cowork_clarify_answer(
+                                st.session_state["cowork_session"],
+                                str(pending_clarify.get("requestId") or ""),
+                                clarify_answers,
+                                clarify_out=clarify_next,
+                            )
+                        )
+                    reply_str = str(reply_text or "").strip()
+                    if reply_str:
+                        cw_msgs.append({"role": "assistant", "content": reply_str})
+                    st.session_state["cowork_pending_clarify"] = clarify_next[-1] if clarify_next else None
+                    st.rerun()
+                except Exception as exc:
+                    st.error(format_managed_agent_error(exc))
+
+        with st.form("cowork_planner_form", clear_on_submit=True):
+            cw_input = st.text_area(
+                "Ask your Study Planner agent",
+                placeholder="e.g., Build a 7-day revision plan for DBMS interviews in Telugu + English terms...",
+                height=90,
+                key="cowork_prompt_input",
+            )
+            cw_include_notes = st.checkbox(
+                f"Include snippet of current notes (max {MAX_STUDY_CONTEXT_CHARS:,} chars)",
+                value=False,
+                key="cowork_include_notes",
+            )
+            cw_submitted = st.form_submit_button("Send to Study Planner", type="primary", use_container_width=True)
+
+        if cw_submitted:
+            clean_cw = (cw_input or "").strip()
+            if not clean_cw:
+                st.warning("Enter a study-planning request first.")
+            else:
+                try:
+                    # Reset stuck session automatically if a prior clarify request was abandoned
+                    if st.session_state.get("cowork_pending_clarify"):
+                        st.session_state["cowork_session"] = None
+                        st.session_state["cowork_session_id"] = ""
+                        st.session_state["cowork_pending_clarify"] = None
+
+                    if st.session_state.get("cowork_session") is None:
+                        with st.spinner("Connecting to your Study Planner..."):
+                            _cw_client = build_cowork_client(secrets=_st_secrets)
+                            _cw_agent = load_cowork_agent(_cw_client, cowork_cfg["agent_id"])
+                            _cw_session = start_cowork_session(_cw_agent)
+                            st.session_state["cowork_session"] = _cw_session
+                            st.session_state["cowork_session_id"] = str(getattr(_cw_session, "id", "") or "")
+
+                    ctx_snippet = (
+                        str(st.session_state.get("notes_markdown") or "")[:MAX_STUDY_CONTEXT_CHARS]
+                        if cw_include_notes
+                        else None
+                    )
+
+                    cw_msgs.append({"role": "user", "content": clean_cw})
+                    with st.chat_message("user"):
+                        st.markdown(clean_cw)
+
+                    clarify_events: list[dict[str, Any]] = []
+                    with st.chat_message("assistant"):
+                        reply_text = st.write_stream(
+                            stream_cowork_deltas(
+                                st.session_state["cowork_session"],
+                                clean_cw,
+                                study_context=ctx_snippet,
+                                clarify_out=clarify_events,
+                            )
+                        )
+                    reply_str = str(reply_text or "").strip()
+                    if clarify_events and not reply_str:
+                        st.session_state["cowork_pending_clarify"] = clarify_events[-1]
+                        st.rerun()
+                    elif reply_str:
+                        cw_msgs.append({"role": "assistant", "content": reply_str})
+                        st.session_state["cowork_pending_clarify"] = None
+                    else:
+                        cw_msgs.append({
+                            "role": "assistant",
+                            "content": "I didn't receive text back for that turn — please click **New Session / Clear Chat** and try again.",
+                        })
+
+                    # Cap stored conversation history at last ~20 turns (40 messages)
+                    if len(cw_msgs) > 40:
+                        st.session_state["cowork_messages"] = cw_msgs[-40:]
+                except Exception as exc:
+                    st.error(format_managed_agent_error(exc))
+
+        ctrl1, ctrl2 = st.columns(2)
+        with ctrl1:
+            if st.button("🧹 New Session / Clear Chat", use_container_width=True, key="cowork_clear_btn"):
+                st.session_state["cowork_session"] = None
+                st.session_state["cowork_session_id"] = ""
+                st.session_state["cowork_messages"] = []
+                st.session_state["cowork_pending_clarify"] = None
+                st.rerun()
+        with ctrl2:
+            plan_lines = ["# SriPrep — Study Planner (Cowork)", ""]
+            for m in st.session_state.get("cowork_messages", []):
+                who = "Learner" if m["role"] == "user" else "Study Planner"
+                plan_lines.append(f"### {who}\n{m['content']}\n")
+            st.download_button(
+                "⬇️ Download Plan (.md)",
+                data="\n".join(plan_lines),
+                file_name="sriprep_study_plan.md",
+                mime="text/markdown",
+                use_container_width=True,
+                disabled=(len(st.session_state.get("cowork_messages", [])) == 0),
+                key="cowork_download_btn",
             )
 
 

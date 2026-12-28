@@ -234,6 +234,11 @@ demo_day2.mp4
 demo_video/
 
 # Persistent local learner progress DB
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
 data/*.db
 data/*.db-wal
 data/*.db-shm
