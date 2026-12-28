@@ -40,6 +40,40 @@ logger = logging.getLogger("sriprep")
 
 PROJECT_ROOT = Path(__file__).resolve().parent
 DEFAULT_TELEMETRY_DB = PROJECT_ROOT / "sriprep_telemetry.db"
+TTS_LRU_MAX_ITEMS = 8
+
+
+def make_tts_cache_key(text: str, speaker: str, language_code: str, model: str) -> str:
+    """Return deterministic cache key for bounded Bulbul TTS LRU cache."""
+    digest = hashlib.sha256((text or "").strip().encode("utf-8")).hexdigest()[:20]
+    return f"{digest}|{speaker}|{language_code}|{model}"
+
+
+def lru_audio_put(cache: dict[str, bytes], key: str, audio_bytes: bytes, max_items: int = TTS_LRU_MAX_ITEMS) -> None:
+    """Store audio bytes in a bounded FIFO/LRU dict, evicting oldest entries past max_items."""
+    if not key or not audio_bytes:
+        return
+    if key in cache:
+        cache.pop(key, None)
+    cache[key] = audio_bytes
+    while len(cache) > max(1, int(max_items)):
+        oldest_key = next(iter(cache))
+        cache.pop(oldest_key, None)
+
+
+def lru_audio_get(cache: dict[str, bytes], key: str) -> bytes | None:
+    """Fetch audio bytes and promote key to most-recently-used position."""
+    if key not in cache:
+        return None
+    val = cache.pop(key)
+    cache[key] = val
+    return val
+
+
+def perf_log(label: str, elapsed_ms: float) -> None:
+    """Log timing metrics strictly when SRIPREP_PERF_LOG=1."""
+    if (os.environ.get("SRIPREP_PERF_LOG") or "").strip() == "1":
+        logger.info("[PERF] %s: %.2f ms", label, elapsed_ms)
 
 # ---------------------------------------------------------------------------
 # 14-Language Structured Capability Registry

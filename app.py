@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import html
+import json
 import logging
 from pathlib import Path
 import sqlite3
@@ -11,6 +12,53 @@ from typing import Any
 
 import streamlit as st
 import streamlit.components.v1 as components
+
+from auth_service import (
+    create_guest_session,
+    is_admin_user,
+    is_google_oauth_configured,
+    sync_google_oidc_user,
+)
+from auth_ui import render_auth_gate, render_sidebar_profile_card
+from certificate_service import (
+    certificate_to_verification_json,
+    evaluate_certificate_eligibility,
+    issue_certificate_from_sessions,
+    render_certificate_html as render_track_certificate_html,
+    render_certificate_svg as render_track_certificate_svg,
+    verify_certificate_by_id,
+    verify_certificate_payload,
+)
+from voice_assistant import (
+    clear_messages as va_clear_messages,
+    export_transcript_markdown as va_export_markdown,
+    generate_assistant_reply as va_generate_reply,
+    get_messages as va_get_messages,
+    save_message as va_save_message,
+    synthesize_assistant_speech as va_synthesize_speech,
+    transcribe_assistant_audio as va_transcribe_audio,
+)
+from courses_catalog import (
+    build_day_notes_markdown,
+    get_course,
+    get_day,
+    list_categories,
+    list_courses,
+    list_levels,
+)
+from session_store import (
+    delete_session,
+    export_learner_bundle,
+    get_certificates,
+    get_course_progress,
+    get_dashboard_stats,
+    get_sessions,
+    hash_learner_email,
+    import_learner_bundle,
+    init_db as init_progress_db,
+    record_session,
+    upsert_learner,
+)
 
 from sample_data import (
     discover_bundled_pdfs,
@@ -31,6 +79,7 @@ from sarvam_pipeline import (
     SARVAM_FLASHCARD_MODEL_IDS,
     SARVAM_PRODUCTS,
     SMART_CHUNKING_LABEL,
+    TTS_LRU_MAX_ITEMS,
     TTS_MODELS,
     MissingAPIKeyError,
     build_session_report,
@@ -62,7 +111,10 @@ from sarvam_pipeline import (
     has_auth_secrets,
     is_admin_email,
     list_cloned_voices,
+    lru_audio_get,
+    lru_audio_put,
     parse_study_document,
+    perf_log,
     resolve_translation_model,
     set_api_key_override,
     synthesize_cloned_speech,
@@ -194,7 +246,7 @@ st.markdown(
       .sri-pill-lit {
         border-color: rgba(240, 90, 30, 0.52); background: rgba(240, 90, 30, 0.12); color: #EA580C; opacity: 1;
       }
-      .sri-pill-lit .sri-pill-dot { background: #F05A1E; animation: sri-pulse 2s infinite; }
+      .sri-pill-lit .sri-pill-dot { background: #F05A1E; }
       .sri-pill-count { padding: 0.03rem 0.36rem; border-radius: 999px; background: #F05A1E; color: #FFFFFF; font-size: 0.67rem; font-weight: 700; }
 
       /* Connected Stepper */
@@ -358,6 +410,30 @@ st.markdown(
       div.stButton > button[kind="secondary"] { border-radius: 0.7rem !important; font-weight: 600 !important; }
       button[data-baseweb="tab"] { font-weight: 700 !important; font-size: 0.91rem !important; padding: 0.62rem 0.95rem !important; }
 
+      .sri-course-card {
+        border: 1px solid rgba(128, 128, 128, 0.24); border-radius: 1rem;
+        padding: 1rem 1.15rem; background: rgba(128, 128, 128, 0.035);
+        margin-bottom: 0.7rem; max-width: 100%; box-sizing: border-box;
+      }
+      .sri-course-card-done { border-color: rgba(22, 163, 74, 0.45); background: rgba(22, 163, 74, 0.06); }
+      .sri-day-row {
+        border: 1px solid rgba(128, 128, 128, 0.20); border-radius: 0.85rem;
+        padding: 0.72rem 0.95rem; margin-bottom: 0.45rem; background: rgba(128, 128, 128, 0.025);
+        display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 0.5rem;
+        max-width: 100%; box-sizing: border-box;
+      }
+      .sri-day-row-pass { border-left: 4px solid #16A34A; }
+      .sri-day-row-prog { border-left: 4px solid #D97706; }
+      .sri-track-svg-wrap { max-width: 100%; overflow-x: auto; }
+      .sri-track-svg-wrap svg { max-width: 100%; height: auto; display: block; border-radius: 0.9rem; }
+      .sri-mini-stats {
+        display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; margin: 0.45rem 0 0.25rem 0;
+      }
+      .sri-mini-stat {
+        text-align: center; padding: 0.34rem 0.25rem; border-radius: 0.6rem;
+        border: 1px solid rgba(128, 128, 128, 0.20); background: rgba(128, 128, 128, 0.05);
+      }
+
       @media (max-width: 768px) {
         .block-container {
           padding-left: 0.75rem !important;
@@ -386,32 +462,50 @@ st.markdown(
 
 
 # ---------------------------------------------------------------------------
-# Optional Google OIDC Login (opens in Guest / Judge Demo mode by default)
+# Branded Auth Gate (Local Sign In / Sign Up, Optional Google OIDC, Guest Demo)
 # ---------------------------------------------------------------------------
 
-def _get_current_user() -> tuple[str, str, bool, bool]:
-    """Return (display_name, email, is_real_login, auth_configured)."""
-    try:
-        user_obj = getattr(st, "user", None)
-    except Exception:
-        user_obj = None
+def _resolve_active_user() -> dict[str, Any] | None:
+    """Resolve authenticated user from session_state or verified Google OIDC."""
+    existing = st.session_state.get("auth_user")
+    if isinstance(existing, dict) and existing.get("user_id"):
+        return existing
 
-    auth_configured = has_auth_secrets()
-    state = evaluate_login_state(user_obj=user_obj, has_auth_config=auth_configured)
+    # Sync verified Google OIDC user automatically unless they explicitly signed out
+    if not st.session_state.get("auth_logged_out"):
+        try:
+            user_obj = getattr(st, "user", None)
+            if user_obj is not None and bool(getattr(user_obj, "is_logged_in", False)):
+                email = str(getattr(user_obj, "email", None) or "").strip()
+                name = str(getattr(user_obj, "name", None) or "SriPrep Learner").strip()
+                if email:
+                    synced = sync_google_oidc_user(email=email, full_name=name)
+                    st.session_state["auth_user"] = synced
+                    return synced
+        except Exception:
+            pass
 
-    if state == "logged_in":
-        name = str(getattr(user_obj, "name", None) or "SriPrep Learner")
-        email = str(getattr(user_obj, "email", None) or "")
-        return name, email, True, auth_configured
-
-    return "Guest / Judge Demo", "guest@demo.local", False, auth_configured
+    return None
 
 
-USER_NAME, USER_EMAIL, IS_OIDC_USER, AUTH_CONFIGURED = _get_current_user()
+AUTH_CONFIGURED = is_google_oauth_configured()
+CURRENT_USER = _resolve_active_user()
+
+if CURRENT_USER is None:
+    render_auth_gate()
+    st.stop()
+
+USER_NAME = str(CURRENT_USER.get("full_name") or "Guest / Judge")
+USER_EMAIL = str(CURRENT_USER.get("email") or "")
+IS_OIDC_USER = CURRENT_USER.get("auth_provider") == "google_oidc"
+ACTIVE_USER_ID = str(CURRENT_USER.get("user_id") or "guest_sriprep_local")
 
 if "analytics_identified" not in st.session_state:
-    analytics.identify(USER_EMAIL)
-    analytics.event("login", {"email": USER_EMAIL, "oidc": IS_OIDC_USER})
+    analytics.identify(USER_EMAIL or ACTIVE_USER_ID)
+    analytics.event(
+        "login",
+        {"provider": CURRENT_USER.get("auth_provider", "guest"), "oidc": IS_OIDC_USER},
+    )
     st.session_state["analytics_identified"] = True
 
 
@@ -512,6 +606,29 @@ def _cached_doc_ai_parse(file_bytes: bytes, filename: str, lang_code: str, sha25
     return parse_study_document(file_bytes=file_bytes, filename=filename, language=lang_code)
 
 
+@st.cache_resource
+def _ensure_dbs_ready(db_path_str: str) -> bool:
+    """Initialize SQLite schemas & WAL pragmas once per process per DB path."""
+    from auth_service import init_auth_db
+    from voice_assistant import init_assistant_db
+
+    init_progress_db(db_path_str)
+    init_auth_db(db_path_str)
+    init_assistant_db(db_path_str)
+    return True
+
+
+@st.cache_data(show_spinner=False)
+def _cached_list_courses(category: str | None = None, level: str | None = None) -> list[dict[str, Any]]:
+    return list_courses(category=category, level=level)
+
+
+@st.cache_data(show_spinner=False)
+def _cached_cert_svg(cert_id: str, sha256_digest: str, cert_json: str) -> str:
+    _ = (cert_id, sha256_digest)
+    return render_track_certificate_svg(json.loads(cert_json))
+
+
 # ---------------------------------------------------------------------------
 # Session State & Helpers
 # ---------------------------------------------------------------------------
@@ -578,6 +695,25 @@ def _init_state() -> None:
         "cloned_preview_audio": None,
         "temp_voice_agent_embed": "",
         "voice_agent_prompt_pack": "",
+        # Day 4+: Courses, 7-Day Track, Persistent History & Certificates
+        "guest_learner_id": "guest_sriprep_local",
+        "selected_course_id": "python-foundations",
+        "selected_course_day": 1,
+        "course_question_text": "",
+        "course_question_key": "",
+        "course_lesson_translated": "",
+        "course_lesson_translated_key": "",
+        "course_lesson_audio": None,
+        "course_lesson_audio_key": "",
+        "course_last_eval": None,
+        "pending_delete_session_id": "",
+        "issued_cert_course_id": "",
+        # AI Voice Assistant
+        "va_auto_speak": True,
+        "va_audio_cache": {},
+        "va_guest_messages": [],
+        "va_pending_prompt": "",
+        "va_last_voice_hash": "",
     }
     for key, val in defaults.items():
         if key not in st.session_state:
@@ -856,35 +992,10 @@ _render_stepper(_compute_active_step())
 
 with st.sidebar:
     api_ok = has_api_key()
-    status_html = (
-        '<span class="sri-status-pill sri-status-ok">● API Connected</span>'
-        if api_ok
-        else '<span class="sri-status-pill sri-status-warn">● Add SARVAM_API_KEY</span>'
-    )
-    user_line = f"{html.escape(USER_NAME)}"
-    if IS_OIDC_USER and USER_EMAIL:
-        user_line += f"<br/><span style='opacity:0.72; font-size:0.75rem;'>{html.escape(USER_EMAIL)}</span>"
-    elif not AUTH_CONFIGURED:
-        user_line = "Guest / Judge Demo<br/><span style='opacity:0.68; font-size:0.73rem;'>Google OAuth not configured yet</span>"
-    st.markdown(
-        f"""
-        <div class="sri-side-brand">
-          <div style="font-size:1.02rem; font-weight:800; margin-bottom:0.25rem;">🎓 SriPrep Studio</div>
-          <div style="font-size:0.82rem; margin-bottom:0.4rem;">{user_line}</div>
-          {status_html}
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    if IS_OIDC_USER and hasattr(st, "logout"):
-        if st.button("Sign out", use_container_width=True, key="sidebar_logout"):
-            st.logout()
-    elif AUTH_CONFIGURED and hasattr(st, "login"):
-        if st.button("🔐 Sign in with Google", type="primary", use_container_width=True, key="sidebar_login"):
-            st.login()
+    render_sidebar_profile_card(CURRENT_USER, api_ok)
 
-    # Prefill learner name once when transitioning into a signed-in Google session
-    if IS_OIDC_USER and st.session_state.get("learner_name") in ("", "SriPrep Learner"):
+    # Keep certificate learner name synced when switching accounts
+    if CURRENT_USER.get("auth_provider") != "guest" and st.session_state.get("learner_name") in ("", "SriPrep Learner", "Guest / Judge"):
         st.session_state["learner_name"] = USER_NAME
 
     if not api_ok:
@@ -904,6 +1015,45 @@ with st.sidebar:
         "Learner Name (Certificate)",
         value=st.session_state["learner_name"],
         placeholder="SriPrep Learner",
+    )
+
+    # Persistent Learner Profile Strip (schema initialized once, upsert only on change)
+    active_learner_id = ACTIVE_USER_ID
+    _lang_code_now = get_language_meta(st.session_state["target_language"])["code"]
+    _profile_sig = (active_learner_id, st.session_state["learner_name"] or USER_NAME, _lang_code_now)
+    try:
+        from session_store import get_default_db_path
+
+        _ensure_dbs_ready(str(get_default_db_path()))
+        if st.session_state.get("_last_upsert_sig") != _profile_sig:
+            upsert_learner(
+                learner_id=active_learner_id,
+                display_name=_profile_sig[1],
+                preferred_language=_lang_code_now,
+            )
+            st.session_state["_last_upsert_sig"] = _profile_sig
+        _side_stats = get_dashboard_stats(active_learner_id)
+    except Exception as _store_exc:
+        logger.debug("Sidebar progress store init skipped: %s", _store_exc)
+        _side_stats = {
+            "total_sessions": 0,
+            "unique_study_days": 0,
+            "active_streak": 0,
+            "avg_score": 0.0,
+            "total_completed_course_days": 0,
+            "certificates_earned": 0,
+            "total_courses": len(_cached_list_courses()),
+        }
+
+    st.markdown(
+        f"""
+        <div class="sri-mini-stats">
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_sessions']}</div><div style="font-size:0.64rem; opacity:0.72;">Sessions</div></div>
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_completed_course_days']}</div><div style="font-size:0.64rem; opacity:0.72;">Track Days</div></div>
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['certificates_earned']}</div><div style="font-size:0.64rem; opacity:0.72;">Certs</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
     st.divider()
@@ -1069,24 +1219,51 @@ with st.expander("📖 Preview Active Study Notes", expanded=False):
 
 
 # ---------------------------------------------------------------------------
-# Tabs (Admin tab shown ONLY if logged-in email is in ADMIN_EMAILS)
+# Tabs (Admin tab shown ONLY if verified Google OIDC or dev-bypass local admin)
 # ---------------------------------------------------------------------------
 
-is_admin = bool(IS_OIDC_USER and is_admin_email(USER_EMAIL))
+is_admin = is_admin_user(CURRENT_USER)
 
 tab_titles = [
     "🎙️ Live Voice Viva",
+    "📚 Courses & 7-Day Track",
     "🃏 Flashcards",
     "🗣️ Notes & Clone",
+    "🤖 AI Voice Assistant",
     "📞 Live Voice Agent",
+    "🗂️ Session History",
+    "🎓 Certificates",
     "📊 Mastery & Export",
 ]
 if is_admin:
     tab_titles.append("📊 Admin Analytics")
 
-tabs = st.tabs(tab_titles)
-tab_viva, tab_cards, tab_dictate, tab_agent, tab_analytics = tabs[:5]
-tab_admin = tabs[5] if is_admin else None
+if st.session_state.get("active_studio_view") not in tab_titles:
+    st.session_state["active_studio_view"] = tab_titles[0]
+
+if hasattr(st, "segmented_control"):
+    _picked_view = st.segmented_control(
+        "Workspace",
+        options=tab_titles,
+        default=st.session_state["active_studio_view"],
+        key="studio_nav_control",
+        label_visibility="collapsed",
+    )
+    if _picked_view in tab_titles:
+        st.session_state["active_studio_view"] = _picked_view
+    active_view = st.session_state["active_studio_view"]
+else:
+    active_view = st.radio(
+        "Workspace",
+        options=tab_titles,
+        index=tab_titles.index(st.session_state["active_studio_view"]),
+        horizontal=True,
+        key="studio_nav_radio",
+        label_visibility="collapsed",
+    )
+    st.session_state["active_studio_view"] = active_view
+
+active_learner_id = ACTIVE_USER_ID
 
 active_lang = st.session_state["target_language"]
 active_meta = get_language_meta(active_lang)
@@ -1095,7 +1272,7 @@ roman_label = active_meta["roman_label"]
 
 
 # =========================== TAB 1: LIVE VOICE VIVA =========================
-with tab_viva:
+if active_view == "🎙️ Live Voice Viva":
     analytics.page("live_voice_viva")
 
     # Practice Mode Toggle
@@ -1499,6 +1676,25 @@ with tab_viva:
                     st.session_state["show_feedback_roman"] = False
                     st.session_state["history"].append(result_rec)
 
+                    try:
+                        record_session(
+                            learner_id=active_learner_id,
+                            display_name=st.session_state["learner_name"],
+                            course_id=None,
+                            day_number=None,
+                            mode="custom_notes_viva",
+                            language_code=active_lang_code,
+                            question_prompt=drill["question"],
+                            learner_response=transcript,
+                            overall_score=float(ev["readiness_pct"]),
+                            factual_accuracy=float(ev["accuracy_prob"]),
+                            readiness_score=float(ev["readiness_pct"]),
+                            feedback_summary=fb_text,
+                            provider_source="sarvam_prism",
+                        )
+                    except Exception as _persist_exc:
+                        logger.debug("Custom viva persistence skipped: %s", _persist_exc)
+
                     if is_sprint and len(st.session_state["sprint_results"]) < 3:
                         st.session_state["sprint_results"].append(result_rec)
                         sr_num = len(st.session_state["sprint_results"])
@@ -1627,8 +1823,331 @@ with tab_viva:
                     )
 
 
-# =================== TAB 2: FLASHCARDS & BILINGUAL NOTES ====================
-with tab_cards:
+# =================== TAB 2: COURSES & 7-DAY TRACK ===========================
+elif active_view == "📚 Courses & 7-Day Track":
+    analytics.page("courses_7day_track")
+    st.markdown("### 📚 Skill Courses & 1-Week (7-Day) Guided Tracks")
+    st.caption(
+        "Pick any of **7 curated courses** with offline micro-lessons, multilingual voice practice "
+        "(**Sarvam 105B · Saaras v4 · Sarvam Prism · Bulbul**), and persistent SQLite progress."
+    )
+
+    cf1, cf2 = st.columns(2)
+    with cf1:
+        sel_cat = st.selectbox(
+            "Category",
+            options=["All"] + list_categories(),
+            key="course_filter_cat",
+        )
+    with cf2:
+        sel_lvl = st.selectbox(
+            "Level",
+            options=["All"] + list_levels(),
+            key="course_filter_lvl",
+        )
+
+    filtered_courses = _cached_list_courses(category=sel_cat, level=sel_lvl)
+    if not filtered_courses:
+        st.info("No courses match the selected filters.")
+    else:
+        grid_cols = st.columns(2)
+        for idx, course in enumerate(filtered_courses):
+            cid = course["course_id"]
+            cprog = get_course_progress(active_learner_id, cid)
+            dcnt = int(cprog["days_completed"])
+            if cprog["certificate"]:
+                status_badge = '<span class="sri-chip sri-chip-green">🎓 Certified</span>'
+            elif dcnt >= 7:
+                status_badge = '<span class="sri-chip sri-chip-green">✓ Completed</span>'
+            elif cprog["total_sessions"] > 0:
+                status_badge = '<span class="sri-chip sri-chip-amber">● In Progress</span>'
+            else:
+                status_badge = '<span class="sri-chip sri-chip-muted">Not Started</span>'
+
+            card_cls = "sri-course-card sri-course-card-done" if dcnt >= 7 else "sri-course-card"
+            with grid_cols[idx % 2]:
+                st.markdown(
+                    f'<div class="{card_cls}">'
+                    f'<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem; flex-wrap:wrap;">'
+                    f'<div style="font-weight:800; font-size:1.02rem;">{html.escape(course["title"])}</div>'
+                    f'{status_badge}</div>'
+                    f'<div style="font-size:0.78rem; opacity:0.74; margin:0.25rem 0 0.4rem 0;">'
+                    f'{html.escape(course["category"])} · {html.escape(course["level"])} · {html.escape(course["daily_minutes"])}</div>'
+                    f'<div style="font-size:0.86rem; opacity:0.88; margin-bottom:0.45rem;">{html.escape(course["summary"])}</div>'
+                    f'<div style="font-size:0.78rem; font-weight:700; color:#F05A1E;">Progress: {dcnt} / 7 Days</div>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+                st.progress(dcnt / 7.0)
+                if st.button(
+                    f"Open 7-Day Track" if st.session_state["selected_course_id"] != cid else "✓ Selected Track",
+                    key=f"open_course_{cid}",
+                    type="primary" if st.session_state["selected_course_id"] == cid else "secondary",
+                    use_container_width=True,
+                ):
+                    st.session_state["selected_course_id"] = cid
+                    st.session_state["selected_course_day"] = 1
+                    st.session_state["course_last_eval"] = None
+                    st.rerun()
+
+    st.divider()
+    active_cid = st.session_state.get("selected_course_id") or "python-foundations"
+    try:
+        active_course = get_course(active_cid)
+    except KeyError:
+        active_cid = "python-foundations"
+        active_course = get_course(active_cid)
+
+    active_cprog = get_course_progress(active_learner_id, active_cid)
+    st.markdown(f"#### 🗓️ {active_course['title']} — 7-Day Roadmap")
+    st.caption(
+        f"Pass threshold: **{active_course['passing_daily_score']}/100** (Days 1–6) · "
+        f"**{active_course['passing_capstone_score']}/100** (Day 7 Capstone) · "
+        f"Completed: **{active_cprog['days_completed']}/7 Days**"
+    )
+
+    with st.expander("🎯 Learning Outcomes", expanded=False):
+        for outcome in active_course["learning_outcomes"]:
+            st.markdown(f"- {outcome}")
+
+    for day_rec in active_cprog["days"]:
+        dnum = int(day_rec["day_number"])
+        row_cls = (
+            "sri-day-row sri-day-row-pass"
+            if day_rec["status"] == "completed"
+            else ("sri-day-row sri-day-row-prog" if day_rec["status"] == "in_progress" else "sri-day-row")
+        )
+        pill = (
+            '<span class="sri-chip sri-chip-green">Passed</span>'
+            if day_rec["status"] == "completed"
+            else (
+                '<span class="sri-chip sri-chip-amber">In Progress</span>'
+                if day_rec["status"] == "in_progress"
+                else '<span class="sri-chip sri-chip-muted">Not Started</span>'
+            )
+        )
+        cap_badge = ' <span class="sri-chip">CAPSTONE</span>' if day_rec["is_capstone"] else ""
+        st.markdown(
+            f'<div class="{row_cls}">'
+            f'<div><strong>Day {dnum}: {html.escape(day_rec["title"])}</strong>{cap_badge}'
+            f'<div style="font-size:0.79rem; opacity:0.76;">{html.escape(day_rec["objective"])}</div></div>'
+            f'<div style="text-align:right; font-size:0.8rem;">{pill} '
+            f'Best: <strong>{day_rec["best_score"]:.0f}/{int(day_rec["threshold"])}</strong> · '
+            f'Attempts: {day_rec["attempts"]}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+
+    day_choices = list(range(1, 8))
+    cur_day = int(st.session_state.get("selected_course_day") or 1)
+    if cur_day not in day_choices:
+        cur_day = 1
+    picked_day = st.selectbox(
+        "Jump to Day to Study & Practice (all 7 passed days required for Certificate)",
+        options=day_choices,
+        index=day_choices.index(cur_day),
+        format_func=lambda n: f"Day {n}: {active_course['days'][n - 1]['title']}" + (" (Capstone)" if n == 7 else ""),
+        key="course_day_selector",
+    )
+    if picked_day != cur_day:
+        st.session_state["selected_course_day"] = picked_day
+        st.session_state["course_last_eval"] = None
+        st.rerun()
+
+    day_meta = get_day(active_cid, picked_day)
+    day_notes_md = build_day_notes_markdown(active_cid, picked_day)
+    day_key = f"{active_cid}_d{picked_day}"
+    day_threshold = (
+        active_course["passing_capstone_score"]
+        if day_meta["is_capstone"]
+        else active_course["passing_daily_score"]
+    )
+
+    st.markdown(
+        f'<div class="sri-qcard">'
+        f'<span class="sri-chip">Day {picked_day}{" · CAPSTONE" if day_meta["is_capstone"] else ""}</span>'
+        f'<span class="sri-chip sri-chip-blue">Pass &ge; {day_threshold}/100</span>'
+        f'<div class="sri-question-text" style="font-size:1.15rem;">{html.escape(day_meta["title"])}</div>'
+        f'<div style="font-size:0.9rem; opacity:0.86; margin-top:0.4rem;">{html.escape(day_meta["micro_lesson"])}</div>'
+        f'</div>',
+        unsafe_allow_html=True,
+    )
+    st.markdown(
+        " ".join(f'<span class="sri-term">{html.escape(t)}</span>' for t in day_meta["key_terms"]),
+        unsafe_allow_html=True,
+    )
+
+    lt1, lt2 = st.columns(2)
+    with lt1:
+        if st.button(f"🌐 Translate Lesson to {active_lang}", key=f"tr_lesson_{day_key}", use_container_width=True, disabled=(active_lang == "English")):
+            try:
+                routed_mdl = resolve_translation_model(active_lang_code, "mayura:v1")
+                with st.spinner(f"Translating lesson via {routed_mdl}..."):
+                    tr_lesson = translate_text(
+                        text=day_meta["micro_lesson"],
+                        target_language_code=active_lang_code,
+                        source_language_code="en-IN",
+                        model=routed_mdl,
+                    )
+                _bump_telemetry("mayura")
+                st.session_state["course_lesson_translated"] = tr_lesson
+                st.session_state["course_lesson_translated_key"] = f"{day_key}_{active_lang_code}"
+            except Exception as exc:
+                _handle_api_error("Lesson translation", exc)
+    with lt2:
+        if st.button("🔊 Read Lesson Aloud (Bulbul)", key=f"tts_lesson_{day_key}", use_container_width=True):
+            try:
+                speak_text = (
+                    st.session_state["course_lesson_translated"]
+                    if (st.session_state.get("course_lesson_translated_key") == f"{day_key}_{active_lang_code}" and active_meta["supports_tts"])
+                    else day_meta["micro_lesson"]
+                )
+                tts_lang = active_lang_code if active_meta["supports_tts"] else "en-IN"
+                with st.spinner("Synthesizing lesson audio..."):
+                    lesson_wav, _ = synthesize_speech_with_meta(
+                        text=speak_text,
+                        language_code=tts_lang,
+                        speaker=st.session_state["speaker"],
+                        pace=st.session_state["pace"],
+                        model=st.session_state["tts_model"],
+                    )
+                _bump_telemetry("bulbul")
+                st.session_state["course_lesson_audio"] = lesson_wav
+                st.session_state["course_lesson_audio_key"] = f"{day_key}_{tts_lang}"
+            except Exception as exc:
+                _handle_api_error("Lesson TTS", exc)
+
+    if st.session_state.get("course_lesson_translated_key") == f"{day_key}_{active_lang_code}" and st.session_state.get("course_lesson_translated"):
+        st.info(st.session_state["course_lesson_translated"])
+    if st.session_state.get("course_lesson_audio_key", "").startswith(day_key) and st.session_state.get("course_lesson_audio"):
+        st.audio(st.session_state["course_lesson_audio"], format="audio/wav")
+
+    st.markdown(f"##### 🎙️ Practice Day {picked_day} (Voice or Text)")
+    q_state_key = f"{day_key}_{active_lang_code}"
+    if st.session_state.get("course_question_key") != q_state_key:
+        active_q = day_meta["sample_question"]
+    else:
+        active_q = st.session_state.get("course_question_text") or day_meta["sample_question"]
+
+    qc1, qc2 = st.columns([3, 1.3])
+    with qc1:
+        st.markdown(f"**Viva Prompt:** {active_q}")
+    with qc2:
+        if st.button("✨ Fresh AI Prompt", key=f"ai_q_{day_key}", use_container_width=True):
+            try:
+                with st.spinner(f"Generating {active_lang} prompt with Sarvam 105B..."):
+                    d_gen = generate_drill(notes_markdown=day_notes_md, target_language=active_lang)
+                _bump_telemetry("sarvam_105b")
+                st.session_state["course_question_text"] = d_gen["question"]
+                st.session_state["course_question_key"] = q_state_key
+                st.rerun()
+            except Exception as exc:
+                st.warning(f"Using built-in sample question (Sarvam 105B unavailable: {exc})")
+
+    c_audio = st.audio_input("Record spoken answer (≤30s)", key=f"course_mic_{day_key}")
+    c_typed = st.text_area(
+        "Or type your answer in any of the 14 Indian languages / English",
+        placeholder="Explain the key concept in your own words...",
+        height=105,
+        key=f"course_typed_{day_key}",
+    )
+
+    if st.button(f"🧠 Evaluate & Save Day {picked_day} Attempt", type="primary", use_container_width=True, key=f"eval_day_{day_key}"):
+        if c_audio is None and not (c_typed or "").strip():
+            st.warning("Record a voice answer or type an explanation first.")
+        else:
+            transcript_c = (c_typed or "").strip()
+            used_provider = "sarvam_prism"
+            fb_summary = ""
+            try:
+                if c_audio is not None:
+                    with st.spinner("Transcribing with Saaras v4..."):
+                        transcript_c, _ = transcribe_explanation(
+                            audio_bytes=c_audio.getvalue(),
+                            keyterms=day_meta["key_terms"],
+                        )
+                    _bump_telemetry("saaras")
+                if not transcript_c:
+                    st.warning("Empty transcript returned. Please try again or type your answer.")
+                    st.stop()
+
+                with st.spinner("Scoring with Sarvam Prism..."):
+                    ev_c = evaluate_readiness(
+                        question=active_q,
+                        reference_points=[day_meta["objective"], f"Cover terms: {', '.join(day_meta['key_terms'])}"],
+                        student_transcript=transcript_c,
+                    )
+                _bump_telemetry("prism")
+                acc_s = float(ev_c["accuracy_prob"])
+                read_s = float(ev_c["readiness_pct"])
+                overall_s = round((acc_s * 0.55) + (read_s * 0.45), 1)
+                fb_summary = (
+                    f"Mastery: {ev_c['mastery_label']} ({ev_c['mastery_score']}/4). "
+                    f"Next step: {format_routing_label(ev_c['next_step'])[1]}."
+                )
+            except Exception as api_exc:
+                # Transparent offline rubric fallback so judges can still test track persistence
+                used_provider = "fallback_rubric"
+                low_resp = transcript_c.lower()
+                hits = sum(1 for kt in day_meta["key_terms"] if kt.lower() in low_resp)
+                word_bonus = min(35, len(transcript_c.split()) * 1.4)
+                term_bonus = (hits / max(1, len(day_meta["key_terms"]))) * 65
+                overall_s = round(min(92.0, word_bonus + term_bonus), 1)
+                acc_s = overall_s
+                read_s = overall_s
+                fb_summary = (
+                    f"Fallback keyword rubric used (live API unavailable: {type(api_exc).__name__}). "
+                    f"Matched {hits}/{len(day_meta['key_terms'])} key terms."
+                )
+
+            passed_day = overall_s >= float(day_threshold)
+            saved_row = record_session(
+                learner_id=active_learner_id,
+                display_name=st.session_state["learner_name"],
+                course_id=active_cid,
+                day_number=picked_day,
+                mode="course_viva_voice" if c_audio is not None else "course_viva_text",
+                language_code=active_lang_code,
+                question_prompt=active_q,
+                learner_response=transcript_c,
+                overall_score=overall_s,
+                factual_accuracy=acc_s,
+                readiness_score=read_s,
+                feedback_summary=fb_summary,
+                provider_source=used_provider,
+                passed=passed_day,
+            )
+            st.session_state["course_last_eval"] = {
+                "day_key": day_key,
+                "score": overall_s,
+                "accuracy": acc_s,
+                "readiness": read_s,
+                "passed": passed_day,
+                "threshold": day_threshold,
+                "provider": used_provider,
+                "feedback": fb_summary,
+                "session_id": saved_row.get("session_id", ""),
+            }
+            st.rerun()
+
+    last_ev = st.session_state.get("course_last_eval")
+    if last_ev and last_ev.get("day_key") == day_key:
+        if last_ev["passed"]:
+            st.success(
+                f"✅ **Day {picked_day} Passed!** Score: **{last_ev['score']}/100** "
+                f"(threshold {last_ev['threshold']}) · Saved `{last_ev['session_id']}` · "
+                f"Source: `{last_ev['provider']}`\n\n{last_ev['feedback']}"
+            )
+        else:
+            st.warning(
+                f"🔁 **Saved — keep practicing!** Score: **{last_ev['score']}/100** "
+                f"(need {last_ev['threshold']} to complete Day {picked_day}) · "
+                f"Source: `{last_ev['provider']}`\n\n{last_ev['feedback']}"
+            )
+
+
+# =================== TAB 3: FLASHCARDS & BILINGUAL NOTES ====================
+elif active_view == "🃏 Flashcards":
     analytics.page("flashcards_and_translate")
     st.markdown("### 🃏 Sarvam-Native Flashcards")
     fc1, fc2 = st.columns([2.2, 1.2])
@@ -1754,7 +2273,7 @@ with tab_cards:
 
 
 # ============== TAB 3: VOICE-TO-NOTES & VOICE CLONE STUDIO ==================
-with tab_dictate:
+elif active_view == "🗣️ Notes & Clone":
     sub_dictate, sub_clone = st.tabs(["📝 Voice-to-Notes Studio", "🧬 Voice Clone Studio"])
 
     with sub_dictate:
@@ -1950,8 +2469,275 @@ with tab_dictate:
             st.caption("No workspace cloned voices loaded yet. Create one above or click **Refresh Voices**.")
 
 
-# =================== TAB 4: LIVE VOICE AGENT (SAMVAAD) ======================
-with tab_agent:
+# =================== TAB 5: INTERACTIVE AI VOICE ASSISTANT ==================
+elif active_view == "🤖 AI Voice Assistant":
+    analytics.page("ai_voice_assistant")
+    st.markdown("### 🤖 Interactive Multilingual AI Voice Assistant")
+
+    is_guest_va = CURRENT_USER.get("auth_provider") == "guest"
+    va_course_ctx = ""
+    if st.session_state.get("selected_course_id") and st.session_state.get("selected_course_day"):
+        try:
+            va_course_ctx = build_day_notes_markdown(
+                st.session_state["selected_course_id"],
+                int(st.session_state["selected_course_day"]),
+            )
+        except Exception:
+            va_course_ctx = ""
+
+    va_ctx_badge = (
+        "Course + Loaded Notes"
+        if (va_course_ctx and st.session_state.get("notes_markdown"))
+        else ("Loaded Notes" if st.session_state.get("notes_markdown") else "General")
+    )
+
+    c_bar1, c_bar2, c_bar3, c_bar4 = st.columns([1.2, 1.2, 1.1, 1.1])
+    with c_bar1:
+        st.caption(f"🌐 Language: **{active_lang}** (`{active_lang_code}`)")
+    with c_bar2:
+        va_speaker = st.selectbox(
+            "Assistant Voice",
+            options=list(BULBUL_SPEAKERS),
+            index=list(BULBUL_SPEAKERS).index(st.session_state["speaker"]),
+            format_func=lambda s: s.title(),
+            key="va_speaker_sel",
+            label_visibility="collapsed",
+        )
+    with c_bar3:
+        st.session_state["va_auto_speak"] = st.toggle(
+            "Auto-speak replies",
+            value=bool(st.session_state.get("va_auto_speak", True)),
+            key="va_auto_speak_toggle",
+        )
+    with c_bar4:
+        st.markdown(
+            f'<span class="sri-chip sri-chip-blue">Context: {html.escape(va_ctx_badge)}</span>',
+            unsafe_allow_html=True,
+        )
+
+    va_messages = (
+        list(st.session_state.get("va_guest_messages") or [])
+        if is_guest_va
+        else va_get_messages(active_learner_id, limit=100)
+    )
+
+    # Quick-start suggestion chips
+    st.markdown("**Quick prompts:**")
+    q_chips = [
+        "Summarize my notes",
+        "Quiz me with 1 question",
+        "Explain simply with an example",
+        "What should I study next?",
+    ]
+    chip_cols = st.columns(4)
+    for idx, qtxt in enumerate(q_chips):
+        if chip_cols[idx].button(qtxt, key=f"va_chip_{idx}", use_container_width=True):
+            st.session_state["va_pending_prompt"] = f"{qtxt}|||text"
+
+    st.divider()
+
+    # Render conversational message feed
+    audio_cache: dict[str, bytes] = st.session_state.setdefault("va_audio_cache", {})
+    if not va_messages:
+        st.info(
+            "Ask anything about your loaded notes or active 7-day course by voice or text. "
+            "Replies are tuned for concise spoken clarity with technical English terms preserved."
+        )
+    else:
+        for msg in va_messages:
+            mid = str(msg.get("message_id") or "")
+            role = str(msg.get("role") or "assistant")
+            with st.chat_message("user" if role == "user" else "assistant"):
+                st.markdown(str(msg.get("content_text") or ""))
+                if role == "assistant":
+                    st.caption(
+                        f"Intent: `{msg.get('intent', 'general_qa')}` · "
+                        f"Language: `{msg.get('language_code', active_lang_code)}` · "
+                        f"Source: `{msg.get('provider_source', 'sarvam_105b')}`"
+                    )
+                    if msg.get("detailed_notes"):
+                        with st.expander("Detailed Notes", expanded=False):
+                            st.markdown(str(msg["detailed_notes"]))
+                    cached_wav = lru_audio_get(audio_cache, mid)
+                    if cached_wav:
+                        st.audio(cached_wav, format="audio/wav")
+                    elif active_meta["supports_tts"]:
+                        if st.button("🔊 Replay / Speak", key=f"va_speak_{mid}"):
+                            try:
+                                clone_opt = (
+                                    st.session_state["active_cloned_voice_id"]
+                                    if (st.session_state.get("use_cloned_voice_viva") and st.session_state.get("active_cloned_voice_id"))
+                                    else None
+                                )
+                                wav, _ = va_synthesize_speech(
+                                    text=str(msg.get("content_text") or ""),
+                                    language_code=str(msg.get("language_code") or active_lang_code),
+                                    speaker=va_speaker,
+                                    pace=st.session_state["pace"],
+                                    tts_model=st.session_state["tts_model"],
+                                    cloned_voice_id=clone_opt,
+                                )
+                                if wav:
+                                    lru_audio_put(audio_cache, mid, wav, max_items=TTS_LRU_MAX_ITEMS)
+                                    _bump_telemetry("bulbul")
+                                    st.rerun()
+                            except Exception as exc:
+                                st.warning(f"Audio playback unavailable: {exc}")
+
+    # Unified voice + text inputs
+    va_audio_in = st.audio_input("Speak to Assistant (≤30s)", key="va_audio_input")
+    if va_audio_in is not None:
+        if st.button("🎙️ Send Voice Turn", type="primary", use_container_width=True, key="va_send_voice"):
+            a_bytes = va_audio_in.getvalue()
+            a_hash = hashlib.sha256(a_bytes).hexdigest()
+            if a_hash != st.session_state.get("va_last_voice_hash"):
+                try:
+                    with st.spinner("Transcribing with Saaras v4..."):
+                        spoken_q, _ = va_transcribe_audio(a_bytes)
+                    _bump_telemetry("saaras")
+                    st.session_state["va_last_voice_hash"] = a_hash
+                    if spoken_q.strip():
+                        st.session_state["va_pending_prompt"] = f"{spoken_q.strip()}|||voice"
+                        st.rerun()
+                    else:
+                        st.warning("Could not transcribe speech. Please try again closer to the mic.")
+                except Exception as exc:
+                    _handle_api_error("Voice Assistant transcription", exc)
+
+    typed_va = st.chat_input(
+        f"Ask SriPrep Assistant in {active_lang} or English...",
+        key="va_chat_input",
+    )
+    if typed_va and typed_va.strip():
+        st.session_state["va_pending_prompt"] = f"{typed_va.strip()}|||text"
+
+    # Execute pending assistant turn
+    pending_raw = str(st.session_state.get("va_pending_prompt") or "")
+    if pending_raw:
+        st.session_state["va_pending_prompt"] = ""
+        if "|||" in pending_raw:
+            prompt_text, input_mode = pending_raw.rsplit("|||", 1)
+        else:
+            prompt_text, input_mode = pending_raw, "text"
+
+        u_mid = f"vam_{hashlib.sha256(f'{active_learner_id}{prompt_text}{len(va_messages)}'.encode()).hexdigest()[:14]}"
+        user_rec = {
+            "message_id": u_mid,
+            "user_id": active_learner_id,
+            "role": "user",
+            "content_text": prompt_text,
+            "detailed_notes": "",
+            "language_code": active_lang_code,
+            "intent": "user_turn",
+            "input_mode": input_mode,
+            "provider_source": "user",
+            "created_at": "",
+        }
+        if is_guest_va:
+            st.session_state["va_guest_messages"].append(user_rec)
+        else:
+            user_rec = va_save_message(
+                user_id=active_learner_id,
+                role="user",
+                content_text=prompt_text,
+                language_code=active_lang_code,
+                input_mode=input_mode,
+                provider_source="user",
+            )
+
+        with st.status(f"Thinking with Sarvam 105B in {active_lang}...", expanded=False) as _va_status:
+            _va_status.write("Searching active notes & course context...")
+            reply = va_generate_reply(
+                user_query=prompt_text,
+                target_language=active_lang,
+                notes_markdown=st.session_state.get("notes_markdown", ""),
+                course_context_md=va_course_ctx,
+                learner_id=None if is_guest_va else active_learner_id,
+                recent_history=va_messages,
+            )
+            _va_status.update(label="Reply ready!", state="complete")
+        if reply["provider_source"] == "sarvam_105b":
+            _bump_telemetry("sarvam_105b")
+
+        a_mid = f"vam_{hashlib.sha256(f'{u_mid}_reply'.encode()).hexdigest()[:14]}"
+        asst_rec = {
+            "message_id": a_mid,
+            "user_id": active_learner_id,
+            "role": "assistant",
+            "content_text": reply["spoken_reply"],
+            "detailed_notes": reply.get("detailed_notes", ""),
+            "language_code": reply["language_code"],
+            "intent": reply["intent"],
+            "input_mode": "text",
+            "provider_source": reply["provider_source"],
+            "created_at": "",
+        }
+        if is_guest_va:
+            st.session_state["va_guest_messages"].append(asst_rec)
+        else:
+            asst_rec = va_save_message(
+                user_id=active_learner_id,
+                role="assistant",
+                content_text=reply["spoken_reply"],
+                detailed_notes=reply.get("detailed_notes", ""),
+                language_code=reply["language_code"],
+                intent=reply["intent"],
+                input_mode="text",
+                provider_source=reply["provider_source"],
+            )
+            a_mid = asst_rec["message_id"]
+
+        if st.session_state.get("va_auto_speak") and active_meta["supports_tts"]:
+            try:
+                clone_opt = (
+                    st.session_state["active_cloned_voice_id"]
+                    if (st.session_state.get("use_cloned_voice_viva") and st.session_state.get("active_cloned_voice_id"))
+                    else None
+                )
+                wav_bytes, used_tts = va_synthesize_speech(
+                    text=reply["spoken_reply"],
+                    language_code=reply["language_code"],
+                    speaker=va_speaker,
+                    pace=st.session_state["pace"],
+                    tts_model=st.session_state["tts_model"],
+                    cloned_voice_id=clone_opt,
+                )
+                if wav_bytes:
+                    lru_audio_put(audio_cache, a_mid, wav_bytes, max_items=TTS_LRU_MAX_ITEMS)
+                    _bump_telemetry("voice_cloning" if used_tts == "voice_cloning" else "bulbul")
+            except Exception as exc:
+                st.warning(f"Text reply ready (audio skipped: {exc})")
+        st.rerun()
+
+    # Utility controls + Samvaad counterpart callout
+    ut1, ut2 = st.columns(2)
+    with ut1:
+        if st.button("🧹 Clear Conversation", use_container_width=True, key="va_clear_btn"):
+            if is_guest_va:
+                st.session_state["va_guest_messages"] = []
+            else:
+                va_clear_messages(active_learner_id)
+            st.session_state["va_audio_cache"] = {}
+            st.rerun()
+    with ut2:
+        transcript_md = va_export_markdown(va_messages, user_name=USER_NAME)
+        st.download_button(
+            "⬇️ Download Chat Transcript (.md)",
+            data=transcript_md,
+            file_name="sriprep_assistant_transcript.md",
+            mime="text/markdown",
+            use_container_width=True,
+            disabled=(len(va_messages) == 0),
+        )
+
+    st.caption(
+        "📞 Want a full-duplex, phone-call-style interruptible mock interview? "
+        "Open the **`📞 Live Voice Agent`** tab powered by **Sarvam Voice Agents (Samvaad)**."
+    )
+
+
+# =================== TAB 6: LIVE VOICE AGENT (SAMVAAD) ======================
+elif active_view == "📞 Live Voice Agent":
     analytics.page("live_voice_agent")
     st.markdown("### 📞 Live AI Mock-Interview Call (Sarvam Voice Agents · Samvaad)")
 
@@ -2025,8 +2811,233 @@ with tab_agent:
             )
 
 
-# ==================== TAB 4: MASTERY & EXPORT ===============================
-with tab_analytics:
+# =================== TAB 6: SESSION HISTORY =================================
+elif active_view == "🗂️ Session History":
+    analytics.page("session_history")
+    st.markdown("### 🗂️ Persistent Session History & Portable Backup")
+    st.caption(
+        "ℹ️ **Cloud storage note:** Free-tier Streamlit Community Cloud containers may reset local SQLite disk when idle. "
+        "Download a **JSON Backup** anytime to preserve sessions and certificates across restarts or devices."
+    )
+
+    dstats = _side_stats
+    avg_disp = f"{dstats['avg_score']:.1f}" if dstats["total_sessions"] else "—"
+    avg_clr = _score_color(int(dstats["avg_score"])) if dstats["total_sessions"] else "inherit"
+    hk1, hk2, hk3, hk4 = st.columns(4)
+    hk1.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Total Sessions</div><div class="sri-kpi-val">{dstats["total_sessions"]}</div><div class="sri-kpi-sub">Stored in SQLite</div></div>', unsafe_allow_html=True)
+    hk2.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Study Days</div><div class="sri-kpi-val">{dstats["unique_study_days"]}</div><div class="sri-kpi-sub">Streak: {dstats["active_streak"]}d</div></div>', unsafe_allow_html=True)
+    hk3.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Avg Score</div><div class="sri-kpi-val" style="color:{avg_clr};">{avg_disp}</div><div class="sri-kpi-sub">Across all attempts</div></div>', unsafe_allow_html=True)
+    hk4.markdown(f'<div class="sri-kpi"><div class="sri-kpi-label">Certified</div><div class="sri-kpi-val" style="color:#16A34A;">{dstats["certificates_earned"]} / {dstats["total_courses"]}</div><div class="sri-kpi-sub">7-day tracks</div></div>', unsafe_allow_html=True)
+
+    st.write("")
+    course_filter_opts = {"All": "All Courses & Custom Notes", "__custom__": "Custom Notes Viva Only"}
+    for _c in _cached_list_courses():
+        course_filter_opts[_c["course_id"]] = _c["title"]
+    all_sessions_for_langs = get_sessions(active_learner_id, limit=500)
+    lang_filter_opts = ["All"] + sorted({str(s["language_code"]) for s in all_sessions_for_langs if s.get("language_code")})
+
+    hf1, hf2 = st.columns(2)
+    with hf1:
+        hf_course = st.selectbox(
+            "Filter by Course",
+            options=list(course_filter_opts.keys()),
+            format_func=lambda k: course_filter_opts[k],
+            key="hist_filter_course",
+        )
+    with hf2:
+        hf_lang = st.selectbox("Filter by Language", options=lang_filter_opts, key="hist_filter_lang")
+
+    hist_rows = (
+        all_sessions_for_langs[:100]
+        if (hf_course == "All" and hf_lang == "All")
+        else get_sessions(
+            active_learner_id,
+            course_id=hf_course,
+            language_code=hf_lang,
+            limit=100,
+        )
+    )
+    if not hist_rows:
+        st.info("No stored sessions yet. Practice a course day or run a Live Voice Viva drill to log history.")
+    else:
+        for srow in hist_rows:
+            sid = srow["session_id"]
+            cname = course_filter_opts.get(srow["course_id"], srow["course_id"]) if srow.get("course_id") else "Custom Notes Viva"
+            day_tag = f" · Day {srow['day_number']}" if srow.get("day_number") else ""
+            pass_txt = "PASS" if srow.get("passed") else "RETRY"
+            header = (
+                f"{str(srow['created_at'])[:16].replace('T', ' ')} UTC  |  "
+                f"{cname}{day_tag}  |  {srow['language_code']}  |  "
+                f"{float(srow['overall_score']):.0f}/100 ({pass_txt})  |  `{srow['provider_source']}`"
+            )
+            with st.expander(header, expanded=False):
+                st.markdown(f"**Mode:** `{srow['mode']}` · **Accuracy:** `{srow['factual_accuracy']}` · **Readiness:** `{srow['readiness_score']}`")
+                st.markdown(f"**Prompt:** {srow['question_prompt']}")
+                st.markdown(f"**Your Response:** {srow['learner_response']}")
+                if srow.get("feedback_summary"):
+                    st.info(srow["feedback_summary"])
+
+                if st.session_state.get("pending_delete_session_id") == sid:
+                    st.warning("Confirm permanent deletion of this session? Track progress will be recalculated.")
+                    dc1, dc2 = st.columns(2)
+                    with dc1:
+                        if st.button("Confirm Delete", type="primary", key=f"conf_del_{sid}", use_container_width=True):
+                            delete_session(active_learner_id, sid)
+                            st.session_state["pending_delete_session_id"] = ""
+                            st.toast("Session deleted and progress recalculated.", icon="🗑️")
+                            st.rerun()
+                    with dc2:
+                        if st.button("Cancel", key=f"canc_del_{sid}", use_container_width=True):
+                            st.session_state["pending_delete_session_id"] = ""
+                            st.rerun()
+                else:
+                    if st.button("🗑️ Delete Session", key=f"req_del_{sid}"):
+                        st.session_state["pending_delete_session_id"] = sid
+                        st.rerun()
+
+    st.divider()
+    st.markdown("#### 💾 Backup & Restore Progress (Portable JSON)")
+    bk1, bk2 = st.columns(2)
+    with bk1:
+        bundle_json = json.dumps(export_learner_bundle(active_learner_id), indent=2, ensure_ascii=False)
+        st.download_button(
+            "⬇️ Download Progress Backup (JSON)",
+            data=bundle_json,
+            file_name="sriprep_progress_backup.json",
+            mime="application/json",
+            type="primary",
+            use_container_width=True,
+        )
+    with bk2:
+        restore_file = st.file_uploader("Restore Backup (JSON)", type=["json"], key="restore_backup_uploader")
+        if restore_file is not None and st.button("📥 Import Backup JSON", use_container_width=True, key="import_backup_btn"):
+            try:
+                parsed = json.loads(restore_file.getvalue().decode("utf-8"))
+                summary = import_learner_bundle(active_learner_id, parsed)
+                st.success(
+                    f"Restored **{summary['imported_sessions']}** sessions "
+                    f"(skipped {summary['skipped_sessions']} duplicates) and "
+                    f"**{summary['imported_certificates']}** certificates."
+                )
+                st.rerun()
+            except Exception as exc:
+                st.error(f"Invalid backup JSON: {exc}")
+
+
+# =================== TAB 7: SESSION-BACKED CERTIFICATES =====================
+elif active_view == "🎓 Certificates":
+    analytics.page("certificates")
+    st.markdown("### 🎓 Session-Backed 7-Day Track Certificates")
+    st.caption(
+        "Issued **strictly** from stored SQLite session records after completing all 7 days "
+        "(`>=60/100` on Days 1–6, `>=70/100` on Day 7 Capstone). Self-study completion certificates (non-accredited). "
+        "Note: the **3-Round Sprint** certificate inside `Live Voice Viva` is a separate quick-sprint badge."
+    )
+
+    for _course in _cached_list_courses():
+        _cid = _course["course_id"]
+        _elig = evaluate_certificate_eligibility(active_learner_id, _cid)
+        _cert = _elig.get("existing_certificate")
+        with st.container(border=True):
+            cc1, cc2 = st.columns([2.5, 1.2])
+            with cc1:
+                badge = (
+                    '<span class="sri-chip sri-chip-green">🎓 Issued</span>'
+                    if _cert
+                    else ('<span class="sri-chip sri-chip-blue">✓ Eligible</span>' if _elig["eligible"] else '<span class="sri-chip sri-chip-amber">Locked</span>')
+                )
+                st.markdown(f"**{_course['title']}** {badge}", unsafe_allow_html=True)
+                st.caption(
+                    f"Days: **{_elig['days_completed']}/7** · Sessions: **{_elig['total_sessions']}** · "
+                    f"Avg: **{_elig['avg_score']}/100** · Capstone: **{_elig['capstone_score']}/100**"
+                )
+                if not _elig["eligible"]:
+                    st.caption(f"Requirements remaining: {_elig['reason']}")
+            with cc2:
+                if _elig["eligible"]:
+                    btn_lbl = "View / Refresh Certificate" if _cert else "🎓 Issue Track Certificate"
+                    if st.button(btn_lbl, key=f"issue_cert_{_cid}", type="primary", use_container_width=True):
+                        try:
+                            issue_certificate_from_sessions(
+                                learner_id=active_learner_id,
+                                learner_name=st.session_state["learner_name"],
+                                course_id=_cid,
+                                force_regenerate=bool(_cert),
+                            )
+                            st.session_state["issued_cert_course_id"] = _cid
+                            st.toast(f"Certificate issued for {_course['title']}!", icon="🎓")
+                            st.rerun()
+                        except Exception as exc:
+                            st.error(str(exc))
+                else:
+                    st.button("Locked", key=f"locked_cert_{_cid}", disabled=True, use_container_width=True)
+
+            if _cert and (st.session_state.get("issued_cert_course_id") == _cid or _elig["eligible"]):
+                svg_markup = _cached_cert_svg(
+                    str(_cert["cert_id"]),
+                    str(_cert["sha256_digest"]),
+                    json.dumps(_cert, sort_keys=True),
+                )
+                html_markup = render_track_certificate_html(_cert)
+                ver_json = certificate_to_verification_json(_cert)
+                st.markdown(f'<div class="sri-track-svg-wrap">{svg_markup}</div>', unsafe_allow_html=True)
+                dl1, dl2, dl3 = st.columns(3)
+                dl1.download_button(
+                    "⬇️ SVG Certificate",
+                    data=svg_markup,
+                    file_name=f"sriprep_{_cid}_certificate.svg",
+                    mime="image/svg+xml",
+                    key=f"dl_svg_{_cid}",
+                    use_container_width=True,
+                )
+                dl2.download_button(
+                    "🖨️ Printable HTML",
+                    data=html_markup,
+                    file_name=f"sriprep_{_cid}_certificate.html",
+                    mime="text/html",
+                    key=f"dl_html_{_cid}",
+                    use_container_width=True,
+                )
+                dl3.download_button(
+                    "🔐 Verification JSON",
+                    data=ver_json,
+                    file_name=f"sriprep_{_cid}_verification.json",
+                    mime="application/json",
+                    key=f"dl_json_{_cid}",
+                    use_container_width=True,
+                )
+
+    st.divider()
+    with st.expander("🔍 Verify a Certificate (by Cert ID or Verification JSON)", expanded=False):
+        vc_id = st.text_input("Verify by Certificate ID (local profile)", placeholder="SRIPREP-2026-XXXXXXXX", key="verify_cert_id_in")
+        if st.button("Verify ID", key="verify_cert_id_btn"):
+            res = verify_certificate_by_id(active_learner_id, vc_id)
+            if res["valid_hash"]:
+                st.success(
+                    f"✅ **Valid Integrity Hash!** `{res['cert_id']}` · **{res['learner_name']}** · "
+                    f"**{res['course_title']}** · Matched evidence sessions: **{res['matched_sessions']}/{res['expected_sessions']}**"
+                )
+            else:
+                st.error(f"❌ {res['reason']}")
+
+        ver_upload = st.file_uploader("Or upload a Verification JSON file", type=["json"], key="verify_cert_json_up")
+        if ver_upload is not None and st.button("Verify JSON File", key="verify_cert_json_btn"):
+            try:
+                vpayload = json.loads(ver_upload.getvalue().decode("utf-8"))
+                vres = verify_certificate_payload(vpayload, learner_id=active_learner_id)
+                if vres["valid_hash"]:
+                    st.success(
+                        f"✅ **SHA-256 Verified!** `{vres['cert_id']}` · **{vres['learner_name']}** · "
+                        f"**{vres['course_title']}** · Local evidence match: **{vres['matched_sessions']}/{vres['expected_sessions']}**"
+                    )
+                else:
+                    st.error(f"❌ {vres['reason']}")
+            except Exception as exc:
+                st.error(f"Could not parse Verification JSON: {exc}")
+
+
+# ==================== TAB 8: MASTERY & EXPORT ===============================
+elif active_view == "📊 Mastery & Export":
     analytics.page("mastery_and_export")
     st.markdown("### 📊 Mastery Analytics & Sarvam Telemetry")
     history = st.session_state["history"]
@@ -2096,8 +3107,8 @@ with tab_analytics:
 
 
 # ==================== TAB 5: ADMIN ANALYTICS (ADMIN_EMAILS) =================
-if tab_admin is not None:
-    with tab_admin:
+elif active_view == "📊 Admin Analytics" and is_admin:
+    if True:
         analytics.page("admin_analytics")
         st.markdown("### 🔐 Admin Usage Analytics (`streamlit-fyr`)")
         rendered_dash = False

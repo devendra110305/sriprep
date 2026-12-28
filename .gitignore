@@ -232,3 +232,9 @@ sriprep_telemetry.db-shm
 demo_assets/
 demo_day2.mp4
 demo_video/
+
+# Persistent local learner progress DB
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/*.db-journal
