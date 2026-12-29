@@ -8,15 +8,15 @@
 
 A voice-first multilingual AI study and mock-interview mentor turning PDFs, handwritten notes, and 7-day skill tracks into spoken vivas, structured scoring, multi-turn assistant chat, and real-time voice calls across 14 Indian languages.
 
-[Open the live app](https://sriprep.streamlit.app/) · [Watch 3:26 demo](https://youtu.be/My1xX8NG1zs) · [Quick start](#quick-start) · [Verification evidence](HACKATHON_EVIDENCE.md) · [Build journey](#build-journey)
+[Open the live app](https://sriprep.streamlit.app/) · [Watch 1:41 live demo](https://youtu.be/88zivWagKWY) · [Quick start](#quick-start) · [Verification evidence](HACKATHON_EVIDENCE.md) · [Build journey](#build-journey)
 
 `Sarvam Year-End Hackathon 2026 · Resolution 04 — Learn a New Skill`
 
-> **Release status (Day 4 · 28 December 2026):** The core 9-engine app is deployed and reachable on Streamlit Community Cloud at `https://sriprep.streamlit.app/` (`HTTP 200` verified 28 Dec 2026), and the 3:26 core walkthrough is published at `https://youtu.be/My1xX8NG1zs`. The expansion & performance work (**Auth Gate**, **7-Course Library & 7-Day Tracks**, **Persistent SQLite History**, **Session-Backed Certificates**, **AI Voice Assistant**, and **lazy routing / caching optimizations**) is implemented and verified offline on branch **`perf/optimize-reruns-caching`** (`47/47` tests passing), **pending commit, merge to `main`, and redeploy to `sriprep.streamlit.app`**. See [HACKATHON_EVIDENCE.md](HACKATHON_EVIDENCE.md) for the exact evidence split.
+> **Release status (Day 5 · 29 December 2026):** Deployed and live on Streamlit Community Cloud at `https://sriprep.streamlit.app/` from `main` (`7d22283`), including **Auth Gate**, **7-Course Library & 7-Day Tracks**, **Persistent SQLite History**, **Session-Backed Certificates**, **AI Voice Assistant**, **Samvaad Live Voice Agent**, **Instant Voice Cloning**, and **Study Planner (Cowork · `sarvam-managed-agents`)**. The latest voiced & subtitled walkthrough is live at `https://youtu.be/88zivWagKWY` (`1:41`). See [HACKATHON_EVIDENCE.md](HACKATHON_EVIDENCE.md) for the exact evidence split.
 
 | Automated tests | Curated courses | Supported languages | Sarvam product categories | Access & persistence |
 | :--- | :--- | :--- | :--- | :--- |
-| `47` passing locally (offline, `unittest`) | `7` courses (`7` days each = `49` lessons) | `14` Indian languages (capability-routed) | `9` telemetry categories (`10` model/API interfaces) | Auth / Guest Demo · SQLite (`data/sriprep_progress.db`, or `SRIPREP_DB_PATH`) + JSON backup |
+| `56` passing locally (offline, `unittest`) | `7` courses (`7` days each = `49` lessons) | `14` Indian languages (capability-routed) | `9` telemetry categories + **Managed Agents (Cowork)** | Auth / Guest Demo · SQLite (`data/sriprep_progress.db`, or `SRIPREP_DB_PATH`) + JSON backup |
 
 ---
 
@@ -134,7 +134,7 @@ flowchart TD
 
 ### Sarvam AI Integrations (`sarvam_pipeline.py`)
 
-*Scope note:* All integrations below use first-party Sarvam AI APIs (`sarvamai>=0.1.52`). No third-party LLM, external vector DB, or Indus Cowork / Managed Agents integration is used.
+*Scope note:* All integrations below use first-party Sarvam AI APIs (`sarvamai>=0.1.52` and `sarvam-managed-agents>=0.2.0`). No third-party LLM or external vector DB is used.
 
 | Product | Model / Endpoint | Application use | Evidence & status |
 | :--- | :--- | :--- | :--- |
@@ -148,6 +148,7 @@ flowchart TD
 | **Bulbul TTS** | `bulbul:v4-flash` (fallback `bulbul:v3` + `"shubh"`) | Spoken questions, feedback, course lessons & cached assistant audio (`shubh`/`aditya`/`ritu`/`priya`) | Guards & Tier-2 disable offline; Part 1 demo |
 | **Instant Voice Cloning** | `client.voice_cloning` (`create_voice`, `list_voices`, `delete_voice`, `convert`) | Consent-gated custom study voice across 12 languages (`<= 950` chars) | 12-lang matrix & clamp offline; UI in Part 2 (`0:49–3:20`) |
 | **Voice Agents (Samvaad)** | `<sarvam-widget>` web embed + KB exporter | Real-time interruptible live mock-interview call grounded in notes | Embed builder & escaping offline; live 3-Q call in Part 2 (`0:49–3:20`) |
+| **Managed Agents (Cowork)** | `sarvam-managed-agents` (`managed_agent_client.py`: runtime `agents.get` only, never `agents.create()`; `sessions.create`, `turns.stream` / `turns.answer`) | Persistent multi-turn **Study Planner (Cowork)** streaming 7-day SQL/Python/DBMS revision plans (direct-reply prompt, interactive clarify fallback, graceful `401`/`409` handling) | 8 mocked offline tests; live streamed 7-day SQL plan in `https://youtu.be/88zivWagKWY` |
 
 *Footnote:* `app.py` tracks 9 telemetry counters (`SARVAM_PRODUCTS`), grouping `sarvam-105b` and `sarvam-105b-conversations` under `sarvam_105b`.
 
@@ -170,12 +171,12 @@ flowchart TD
 ## Workspace Guide (60-Second Judge Walkthrough)
 
 <p align="center">
-  <a href="https://youtu.be/My1xX8NG1zs">
-    <img src="https://img.youtube.com/vi/My1xX8NG1zs/hqdefault.jpg" alt="Watch the SriPrep 3:26 Final Demo Video on YouTube" width="560" />
+  <a href="https://youtu.be/88zivWagKWY">
+    <img src="https://img.youtube.com/vi/88zivWagKWY/hqdefault.jpg" alt="Watch the SriPrep 1:41 Live Demo Video on YouTube" width="560" />
   </a>
 </p>
 
-*3:26 published demo covers the core 9-engine workflow — Part 1 (`0:04–0:49`): Document AI, Viva & Sarvam Prism; Part 2 (`0:49–3:20`): Live Samvaad Voice Agent & Voice Cloning. Newer expansion tabs (`Courses & 7-Day Track`, `AI Voice Assistant`, `Session History`, `Certificates`, Auth Gate) and lazy `st.segmented_control` routing were added on `feat/auth-and-voice-assistant` / `perf/optimize-reruns-caching` after this video was recorded.*
+*1:41 live demo ([youtu.be/88zivWagKWY](https://youtu.be/88zivWagKWY)) recorded directly from `https://sriprep.streamlit.app/` with sample email login (`demo.learner@sriprep.app`), Sarvam `bulbul:v4-flash` (`sanchita_en_companion`) voiceover, and burned-in subtitles — covering 14 languages, 7-Day Courses, Live Voice Viva, Flashcards, Notes & Voice Cloning, Samvaad Voice Agent, Certificates, and live streamed Study Planner (Cowork). Earlier Day 4 core 9-engine walkthrough (3:26): [youtu.be/My1xX8NG1zs](https://youtu.be/My1xX8NG1zs).*
 
 | Exact Screen / Tab Label (`app.py`) | What to try |
 | :--- | :--- |
@@ -278,10 +279,10 @@ Copy-Item .streamlit\secrets.toml.example .streamlit\secrets.toml
 
 ## Verification & Testing
 
-- **Bytecode compile:** `py_compile` across all 9 top-level `.py` modules → **`exit=0`**.
-- **Automated offline tests:** **`47/47 passing`** in `5.214s` (`test_smoke.py`: 25, `test_courses_persistence.py`: 6, `test_auth_and_voice_assistant.py`: 11, `test_performance_guards.py`: 5; `0` paid API calls).
-- **Secret scan & ignores:** Zero `sk_samvaad_`, `GOCSPX-`, or `AIzaSy` matches; `.env`, `.streamlit/secrets.toml`, `sriprep_telemetry.db`, `demo_assets/`, `demo_video/`, and `data/*.db*` are confirmed gitignored.
-- **Hosted reachability:** `GET https://sriprep.streamlit.app/` returned **`HTTP 200`** (`9,782` bytes) on 28 Dec 2026.
+- **Bytecode compile:** `py_compile` across all `19` `.py` files → **`0 errors`**.
+- **Automated offline tests:** **`56/56 passing`** in `5.364s` (`test_smoke.py`: 26, `test_courses_persistence.py`: 6, `test_auth_and_voice_assistant.py`: 11, `test_performance_guards.py`: 5, `test_managed_agent_client.py`: 8; `0` paid API calls).
+- **Secret scan & ignores:** Zero `sk_samvaad_`, `GOCSPX-`, `AIza`, or `ghp_` matches across `35` tracked/new code & doc files; `.env`, `.streamlit/secrets.toml`, `sriprep_telemetry.db`, `demo_assets/`, `demo_video/`, `demo_output/`, and `data/*.db*` are confirmed gitignored.
+- **Hosted reachability:** GitHub returned **`HTTP 200`** and `https://sriprep.streamlit.app/` rendered live in headless Chromium on 29 Dec 2026 (`SriPrep — AI Study & Interview Mentor · Streamlit`, zero error banners).
 
 Full audit details and per-engine evidence live in [HACKATHON_EVIDENCE.md](HACKATHON_EVIDENCE.md).
 
@@ -294,7 +295,8 @@ Full audit details and per-engine evidence live in [HACKATHON_EVIDENCE.md](HACKA
 | **Day 1 · 25 Dec 2026** | [`635134a`](https://github.com/devendra110305/sriprep/commit/635134a), [`c5eb5fb`](https://github.com/devendra110305/sriprep/commit/c5eb5fb), [`12f8723`](https://github.com/devendra110305/sriprep/commit/12f8723) | Initial commit, workspace setup, and working Sarvam 105B viva drill generator |
 | **Day 2 · 26 Dec 2026** | [`3929792`](https://github.com/devendra110305/sriprep/commit/3929792), [`b80372c`](https://github.com/devendra110305/sriprep/commit/b80372c) | Expanded to 14 Indian languages, Sarvam-native AI stack (removed third-party models), 3-round sprint + SVG certificate, optional Google OIDC, Day 2 demo link |
 | **Day 3 · 27 Dec 2026** | [`22d66c6`](https://github.com/devendra110305/sriprep/commit/22d66c6) | Integrated Sarvam Voice Agent (Samvaad) live mock-interview widget and Instant Voice Cloning |
-| **Day 4 · 28 Dec 2026** | [`3dd6a06`](https://github.com/devendra110305/sriprep/commit/3dd6a06), [`72de4f5`](https://github.com/devendra110305/sriprep/commit/72de4f5), [`fcbf387`](https://github.com/devendra110305/sriprep/commit/fcbf387), [`aec35c6`](https://github.com/devendra110305/sriprep/commit/aec35c6), [`0bceff3`](https://github.com/devendra110305/sriprep/commit/0bceff3), [`13bcefd`](https://github.com/devendra110305/sriprep/commit/13bcefd) | Hardened for Streamlit Cloud (HTTPS + Guest Mode), deployed live app, published 3:26 final demo video, added logo + `HACKATHON_EVIDENCE.md`; built local expansion & perf optimizations (`feat/auth-and-voice-assistant` → `perf/optimize-reruns-caching`: Auth Gate, 7-Course 7-Day Tracks, SQLite History, Certificates, AI Voice Assistant, lazy routing & caching — uncommitted pending merge & deploy) |
+| **Day 4 · 28 Dec 2026** | [`3dd6a06`](https://github.com/devendra110305/sriprep/commit/3dd6a06), [`72de4f5`](https://github.com/devendra110305/sriprep/commit/72de4f5), [`fcbf387`](https://github.com/devendra110305/sriprep/commit/fcbf387), [`aec35c6`](https://github.com/devendra110305/sriprep/commit/aec35c6), [`0bceff3`](https://github.com/devendra110305/sriprep/commit/0bceff3), [`13bcefd`](https://github.com/devendra110305/sriprep/commit/13bcefd), [`b7d4736`](https://github.com/devendra110305/sriprep/commit/b7d4736), [`1244cd4`](https://github.com/devendra110305/sriprep/commit/1244cd4), [`7d22283`](https://github.com/devendra110305/sriprep/commit/7d22283) | Hardened for Streamlit Cloud, deployed live app, published 3:26 demo, added logo + `HACKATHON_EVIDENCE.md`, merged expansion (Auth Gate, 7-Course 7-Day Tracks, SQLite History, Certificates, AI Voice Assistant, lazy routing & caching), and shipped **Study Planner (Cowork)** via `sarvam-managed-agents` |
+| **Day 5 · 29 Dec 2026** | *(uncommitted local update)* | Final audit (`56/56` tests, `0` leaks, live render PASS), PWA PNG icons + iPhone/iPad Safari install guide, HTTPS default launcher fallback, escaped certificate course title, refreshed `README.md` + `HACKATHON_EVIDENCE.md` with live `1:41` demo (`youtu.be/88zivWagKWY`) |
 
 ---
 
@@ -309,4 +311,4 @@ Full audit details and per-engine evidence live in [HACKATHON_EVIDENCE.md](HACKA
 
 Built by **Mahalinga Devendra Kumar**
 
-[GitHub profile](https://github.com/devendra110305) · [Live App](https://sriprep.streamlit.app/) · [Demo Video](https://youtu.be/My1xX8NG1zs) · [Verification Evidence](HACKATHON_EVIDENCE.md)
+[GitHub profile](https://github.com/devendra110305) · [Live App](https://sriprep.streamlit.app/) · [Demo Video](https://youtu.be/88zivWagKWY) · [Verification Evidence](HACKATHON_EVIDENCE.md)

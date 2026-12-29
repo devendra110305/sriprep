@@ -540,9 +540,11 @@ def _render_install_content() -> None:
     st.divider()
     st.markdown("#### 2. Mobile / Desktop PWA (Installable Browser App)")
     st.markdown(
-        "1. Open your deployed HTTPS SriPrep link (wrapped with `pwa/index.html`) in **Chrome** or **Edge**.\n"
-        "2. Click the **Install** icon in the address bar (or **Add to Home Screen** on Android)."
+        "- **Desktop (Chrome / Edge):** Open your deployed HTTPS SriPrep link (wrapped with `pwa/index.html`) and click the **Install** icon in the address bar.\n"
+        "- **Android (Chrome):** Open the link in **Chrome** → tap menu (**⋮**) → **Add to Home Screen** / **Install app**.\n"
+        "- **iPhone / iPad (Safari):** Open the link in **Safari** → tap **Share** → **Add to Home Screen** → **Add**."
     )
+    st.caption("SriPrep installs as a lightweight web app shortcut from the browser — no `.exe` or `.apk` file download needed.")
     st.divider()
     st.markdown("#### 3. Standalone Windows `.exe` Option")
     st.code("pip install streamlit-desktop-app\nstreamlit-desktop-app build app.py --name SriPrep", language="powershell")
@@ -3143,7 +3145,7 @@ elif active_view == "🎓 Certificates":
                     if _cert
                     else ('<span class="sri-chip sri-chip-blue">✓ Eligible</span>' if _elig["eligible"] else '<span class="sri-chip sri-chip-amber">Locked</span>')
                 )
-                st.markdown(f"**{_course['title']}** {badge}", unsafe_allow_html=True)
+                st.markdown(f"**{html.escape(str(_course['title']), quote=True)}** {badge}", unsafe_allow_html=True)
                 st.caption(
                     f"Days: **{_elig['days_completed']}/7** · Sessions: **{_elig['total_sessions']}** · "
                     f"Avg: **{_elig['avg_score']}/100** · Capstone: **{_elig['capstone_score']}/100**"

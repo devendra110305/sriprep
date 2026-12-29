@@ -243,3 +243,14 @@ data/*.db
 data/*.db-wal
 data/*.db-shm
 data/*.db-journal
+
+# Editor metadata & local demo recording outputs
+.code-in/
+demo_output/
+demo_output/live_demo/*.mp4
+demo_output/live_demo/*.webm
+demo_output/live_demo/raw/
+demo_output/live_demo*/*.mp4
+demo_output/live_demo*/*.webm
+demo_output/live_demo*/audio/
+demo_output/live_demo*/raw/

@@ -1,12 +1,12 @@
 # SriPrep — Hackathon Verification & Evidence Log
 
-`Resolution 04 · Learn a New Skill  |  Day 4 · 28 December 2026`
-`Active branch at audit time: feat/auth-and-voice-assistant`
+`Resolution 04 · Learn a New Skill  |  Day 5 · 29 December 2026`
+`Active branch at audit time: main (7d22283, synced 0/0 with origin/main)`
 
 This log strictly separates four evidence categories:
 
 1. **Automated offline checks** executed locally in `.venv` (`0` Sarvam API credits spent).
-2. **Live Sarvam API & voice interactions** observed manually and captured in the public 3:26 demo video ([youtu.be/My1xX8NG1zs](https://youtu.be/My1xX8NG1zs)).
+2. **Live Sarvam API & voice interactions** observed manually and captured in the public demo videos ([youtu.be/88zivWagKWY](https://youtu.be/88zivWagKWY) `1:41` full live walkthrough · earlier 3:26 core walkthrough [youtu.be/My1xX8NG1zs](https://youtu.be/My1xX8NG1zs)).
 3. **Hosted deployment reachability** on Streamlit Community Cloud ([sriprep.streamlit.app](https://sriprep.streamlit.app/)).
 4. **Pending / not tested items**, including expansion modules built after the 3:26 demo video was recorded.
 
@@ -28,29 +28,32 @@ This log strictly separates four evidence categories:
 | **Bulbul TTS** | `bulbul:v4-flash` (fallback `bulbul:v3` + `"shubh"`) | Spoken questions, feedback, course lessons & cached assistant playback | **Offline:** Guards & Tier-2 `supports_tts=False` pass. **Live:** Playback in Part 1 (`0:04–0:49`). Bare speaker names incompatible with `v4-flash` fall back cleanly to `bulbul:v3`. |
 | **Instant Voice Cloning** | `client.voice_cloning` (`create_voice`, `list_voices`, `delete_voice`, `convert`) | Consent-gated custom study voice across 12 languages (`<= 950` chars) | **Offline:** 12-language matrix (`ur-IN`/`sa-IN` disabled) & clamp pass. **Live:** Tab shown in Part 2 (`0:49–3:20`). |
 | **Voice Agents (Samvaad)** | `<sarvam-widget>` embed (`@sarvam/voice-agents-embed@1.0.0`) + KB exporter | Real-time interruptible live mock-interview call grounded in notes | **Offline:** Embed builder, escaping, Markdown rejection & KB pack pass. **Live:** 3-question live English voice viva in Part 2 (`0:49–3:20`). |
+| **Managed Agents (Cowork)** | `sarvam-managed-agents>=0.2.0` (`managed_agent_client.py`: runtime `agents.get` only, never `agents.create()`; `sessions.create`, `turns.stream` / `turns.answer`) | Persistent multi-turn **Study Planner (Cowork)** with direct-reply prompt, interactive clarify fallback & graceful `401`/`409` handling | **Offline:** 8 mocked tests covering config, streaming, truncation, `clarify` capture, `turns.answer`, and `401`/`409` scrubbing. **Live:** Streamed 7-day SQL & DBMS plan captured on `sriprep.streamlit.app` in [youtu.be/88zivWagKWY](https://youtu.be/88zivWagKWY). |
 
 *Note:* `app.py` tracks 9 telemetry counters (`SARVAM_PRODUCTS`), grouping `sarvam-105b` and `sarvam-105b-conversations` under `sarvam_105b`.
 
 ---
 
-## 2. Expansion Verification Log (28 December 2026 — Branch `feat/auth-and-voice-assistant`)
+## 2. Final Pre-Submission Verification Log (29 December 2026 — Branch `main` @ `7d22283`)
 
 ### Bytecode Compilation
 ```text
-Command: .\.venv\Scripts\python.exe -m py_compile sarvam_pipeline.py sample_data.py courses_catalog.py session_store.py certificate_service.py auth_service.py auth_ui.py voice_assistant.py app.py
-Result:  exit=0 (all 9 top-level Python modules compiled cleanly)
+Command: .\.venv\Scripts\python.exe -m py_compile <all 19 repo .py files>
+Result:  exit=0 (19 files checked, 0 errors)
 ```
 
 ### Automated Offline Unit Test Suite
 ```text
 Command: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-Result:  Ran 42 tests in 7.286s — OK
+Result:  Ran 56 tests in 5.364s — OK
 ```
 
 Breakdown by test file:
-- **`tests/test_smoke.py` (25 tests):** Core Sarvam-native allowlist (zero third-party model refs), 14-language registry & Odia `od-IN`/`or-IN` split, Tier-2 `sarvam-translate:v1` routing, 70K+ char TF-IDF smart chunking, PDF/image MIME guards & bundled PDFs, SVG/HTML Sprint certificate & `.bat` launcher, OIDC placeholder detection, `_safe_secret` / missing `[auth]` guest safety, Linux-safe absolute `Path` constants, JSON extraction & input guards, Samvaad embed builder, and 12-language Voice Cloning matrix.
+- **`tests/test_smoke.py` (26 tests):** Core Sarvam-native allowlist (zero third-party model refs), 14-language registry & Odia `od-IN`/`or-IN` split, Tier-2 `sarvam-translate:v1` routing, 70K+ char TF-IDF smart chunking, PDF/image MIME guards & bundled PDFs, SVG/HTML Sprint certificate & `.bat` launcher (HTTPS fallback default), PWA manifest icon integrity & iOS Safari install guide, OIDC placeholder detection, `_safe_secret` / missing `[auth]` guest safety, Linux-safe absolute `Path` constants, JSON extraction & input guards, Samvaad embed builder, and 12-language Voice Cloning matrix.
 - **`tests/test_courses_persistence.py` (6 tests):** Verified **7 courses** × **7 unique days** (1–7, Day 7 Capstone, `60/70` thresholds); SQLite persistence round-trip & dashboard streak stats; ownership isolation between learners & `delete_session` progress recalculation; strict certificate gating, idempotent issuance, `evidence_session_ids` matching, SHA-256 tamper detection, and XML-escaped SVG rendering; idempotent JSON backup export/import & invalid payload rejection.
 - **`tests/test_auth_and_voice_assistant.py` (11 tests):** PBKDF2-HMAC-SHA256 (`260,000` iterations, unique 16-byte salt) hashing & verification; signup field validation; register/login round-trip (case-insensitive email, no `password_hash` leak, duplicate rejection); 5-attempt / 10-min window / 5-min lockout throttling & reset; local password change; strict `is_admin_user` denial for Guests & unverified local signups (allowing verified `google_oidc` or `SRIPREP_DEV_BYPASS=1`); missing `[auth]` safety; intent classifier (`explain`, `quiz`, `example`, `summarize`, `translate_terms`, `study_coach`, `general_qa`); markdown stripping for TTS; mocked Sarvam 105B / Tier-2 no-TTS / local fallback reply; and isolated SQLite chat history + Markdown transcript export.
+- **`tests/test_performance_guards.py` (5 tests):** Audio SHA-256 deduplication, bounded 8-item LRU TTS cache eviction/hit, hot-path SQLite indexes, `SRIPREP_DB_PATH` env override, and deterministic TTS cache keys.
+- **`tests/test_managed_agent_client.py` (8 tests):** Config checks, `agents.get` only (never `agents.create` at runtime), `text-delta` filtering, `data-clarify-request` capture, `stream_clarify_answer` (`turns.answer`), direct-reply prompt guideline, 3,000-char context framing, and `401`/`409` secret-scrubbed error mapping.
 
 ### Repo Hygiene & Secret-Leak Scan
 ```text
@@ -73,27 +76,22 @@ git check-ignore -v verification:
 
 ### Streamlit Community Cloud
 - **URL:** `https://sriprep.streamlit.app/`
-- **Read-only HTTP check (28 Dec 2026):** `GET https://sriprep.streamlit.app/` → **`HTTP 200` (`9,782` bytes)**
-- **Deployment parity note:** The live URL currently serves the committed `main` branch (core 9-engine app in Guest Mode). The expansion modules on `feat/auth-and-voice-assistant` are verified locally offline (`42/42` tests) and have **not yet been committed, merged to `main`, or deployed to `sriprep.streamlit.app`**.
+- **Read-only checks (29 Dec 2026):** GitHub `https://github.com/devendra110305/sriprep` → **`HTTP 200`** · Live app `https://sriprep.streamlit.app/` → rendered cleanly in headless Chromium (`SriPrep — AI Study & Interview Mentor · Streamlit`; zero error banners, zero `not configured yet` warnings).
+- **Deployment parity:** Live URL serves `main` (`7d22283`), including Auth Gate, 7-Course 7-Day Tracks, Session History, Certificates, AI Voice Assistant, Samvaad Live Voice Agent, Instant Voice Cloning, and **Study Planner (Cowork)**.
 
-### Published Final Demo Video (Core Workflow)
-- **URL:** `https://youtu.be/My1xX8NG1zs` (`3:26` / `205.19s`, `1920x1080`, 30 fps CFR, H.264/AAC)
-- **Chapters:**
-  - `0:00` — Intro — SriPrep Overview
-  - `0:04` — Part 1: Document AI, Smart Chunking, Live Voice Viva & Sarvam Prism
-  - `0:49` — Part 2: Real-Time Samvaad Voice Agent & Instant Voice Cloning
-  - `3:20` — Outro — 9-Engine Sarvam AI Stack & Links
-- **Scope:** Records the core 9-engine workflow (Parts 1 & 2) with burned-in subtitles. Does **not** record the newer Auth Gate, 7-Course Library, Session History, Session-Backed Certificates, or AI Voice Assistant tabs added afterwards.
+### Published Final Demo Videos
+- **Latest Full Live Walkthrough (`1:41` / `100.80s`, `1920x1080`, 30 fps, H.264/AAC):** [`https://youtu.be/88zivWagKWY`](https://youtu.be/88zivWagKWY) — recorded directly from `https://sriprep.streamlit.app/` with sample email login (`demo.learner@sriprep.app`), Sarvam `bulbul:v4-flash` (`sanchita_en_companion`) female voiceover, and burned-in subtitles (covers 14 languages, 7-Day Courses, Live Voice Viva, Flashcards, Notes & Clone, Samvaad Live Voice Agent, Certificates, and live streamed Study Planner Cowork).
+- **Archive Day 4 Core Walkthrough (`3:26` / `205.19s`):** [`https://youtu.be/My1xX8NG1zs`](https://youtu.be/My1xX8NG1zs) — Part 1 (`0:04–0:49`) Document AI, Viva & Sarvam Prism; Part 2 (`0:49–3:20`) Real-Time Samvaad Voice Agent & Instant Voice Cloning.
 
 ---
 
 ## 4. Audit Status Summary (Four Honest Buckets)
 
 - **PASSED (Automated Offline / Local):**
-  - `py_compile` across all 9 top-level `.py` modules (`exit=0`)
-  - `42/42` offline `unittest` cases across 3 test suites (`7.286s`)
-  - Secret-pattern scan (`CLEAN`) and `.gitignore` coverage (`.env`, `.streamlit/secrets.toml`, `sriprep_telemetry.db`, `demo_assets/`, `demo_video/`, `data/*.db*`)
-  - `GET https://sriprep.streamlit.app/` HTTP reachability (`HTTP 200`)
+  - `py_compile` across all `19` `.py` files (`0` errors)
+  - `56/56` offline `unittest` cases across 5 test suites (`5.364s`)
+  - Secret-pattern scan (`PASS`, `0` leaks across `35` files) and `.gitignore` coverage (`.env`, `.streamlit/secrets.toml`, `sriprep_telemetry.db`, `demo_assets/`, `demo_video/`, `demo_output/`, `data/*.db*`)
+  - Public GitHub (`HTTP 200`) and headless live Streamlit Cloud render (`SriPrep — AI Study & Interview Mentor · Streamlit`, zero error banners)
 - **OBSERVED LIVE (Manual Runs & 3:26 Demo Video):**
   - Core viva drill flow (Sarvam 105B, Bulbul audio, Saaras/typed answer, Sarvam Prism scoring & feedback)
   - Live 3-question interruptible English Samvaad Voice Agent mock-interview call

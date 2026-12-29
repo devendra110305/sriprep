@@ -396,14 +396,14 @@ def has_api_key() -> bool:
 
 
 def get_public_app_url() -> str:
-    """Return configured public URL for launcher/PWA or localhost fallback."""
+    """Return configured public URL for launcher/PWA or live Streamlit Cloud fallback."""
     url = (os.environ.get("SRIPREP_PUBLIC_URL") or "").strip()
     if url:
         return url
     secret_url = _safe_secret("SRIPREP_PUBLIC_URL")
     if secret_url and str(secret_url).strip():
         return str(secret_url).strip()
-    return "http://localhost:8501"
+    return "https://sriprep.streamlit.app/"
 
 
 def get_client() -> SarvamAI:
@@ -1727,9 +1727,9 @@ def generate_certificate_html(
 
 def generate_launcher_bat(app_url: str | None = None) -> str:
     """Generate a Windows .bat launcher opening SriPrep in Edge/Chrome --app mode."""
-    target_url = (app_url or get_public_app_url() or "http://localhost:8501").strip()
+    target_url = (app_url or get_public_app_url() or "https://sriprep.streamlit.app/").strip()
     if not re.match(r"^https?://", target_url, flags=re.IGNORECASE):
-        target_url = "http://localhost:8501"
+        target_url = "https://sriprep.streamlit.app/"
     return (
         "@echo off\r\n"
         "title Launch SriPrep App\r\n"

@@ -231,7 +231,24 @@ class TestCertificateAndLauncher(unittest.TestCase):
         self.assertIn("--app=", bat)
         self.assertIn("https://sriprep.streamlit.app", bat)
         fallback = sp.generate_launcher_bat("javascript:alert(1)")
-        self.assertIn("http://localhost:8501", fallback)
+        self.assertIn("https://sriprep.streamlit.app/", fallback)
+
+    def test_pwa_manifest_icons_and_ios_install_hint(self) -> None:
+        from pathlib import Path
+        import json
+
+        pwa_dir = Path(__file__).resolve().parent.parent / "pwa"
+        manifest = json.loads((pwa_dir / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest.get("short_name"), "SriPrep")
+        declared = {item["src"]: item.get("sizes") for item in manifest.get("icons", [])}
+        self.assertIn("icon.svg", declared)
+        self.assertEqual(declared.get("icon-192.png"), "192x192")
+        self.assertEqual(declared.get("icon-512.png"), "512x512")
+        for src in declared:
+            self.assertTrue((pwa_dir / src).is_file(), f"Missing PWA icon: {src}")
+        app_src = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
+        self.assertIn("iPhone / iPad (Safari)", app_src)
+        self.assertIn("Add to Home Screen", app_src)
 
 
 class TestLoginGateAndSafeAnalytics(unittest.TestCase):
