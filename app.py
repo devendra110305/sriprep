@@ -688,7 +688,7 @@ def _init_state() -> None:
         "routing_mode": "normal",
         "previous_topics": [],
         "history": [],
-        "target_language": "Telugu",
+        "target_language": "English",
         "ui_lang_mode": "Entire App in Same Language",
         "speaker": "shubh",
         "tts_model": "bulbul:v4-flash",
@@ -967,7 +967,7 @@ pills_html = "".join(
 )
 
 _ui_lang = (
-    st.session_state.get("target_language", "Telugu")
+    st.session_state.get("target_language", "English")
     if st.session_state.get("ui_lang_mode", "Entire App in Same Language") == "Entire App in Same Language"
     else "English"
 )

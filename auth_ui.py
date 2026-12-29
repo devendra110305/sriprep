@@ -105,7 +105,7 @@ def render_auth_gate() -> None:
                     st.error(str(exc))
 
             if st.button("Try Guest Demo (No Signup)", use_container_width=True, key="shortcut_guest_btn"):
-                guest = create_guest_session(preferred_language=LANGUAGES[st.session_state.get("target_language", "Telugu")]["code"])
+                guest = create_guest_session(preferred_language=LANGUAGES[st.session_state.get("target_language", "English")]["code"])
                 st.session_state["auth_user"] = guest
                 st.session_state.pop("auth_logged_out", None)
                 st.rerun()
@@ -125,7 +125,7 @@ def render_auth_gate() -> None:
                 su_lang = st.selectbox(
                     "Preferred Language (14 supported)",
                     options=all_langs,
-                    index=all_langs.index(st.session_state.get("target_language", "Telugu")),
+                    index=all_langs.index(st.session_state.get("target_language", "English")),
                     format_func=format_language_label,
                     key="su_lang",
                 )
@@ -170,7 +170,7 @@ def render_auth_gate() -> None:
                 "Hard browser refreshes may also return to the auth screen."
             )
             if st.button("🚀 Continue as Judge / Guest Demo", type="primary", use_container_width=True, key="guest_demo_primary_btn"):
-                guest = create_guest_session(preferred_language=LANGUAGES[st.session_state.get("target_language", "Telugu")]["code"])
+                guest = create_guest_session(preferred_language=LANGUAGES[st.session_state.get("target_language", "English")]["code"])
                 st.session_state["auth_user"] = guest
                 st.session_state.pop("auth_logged_out", None)
                 st.rerun()
@@ -225,7 +225,7 @@ def render_sidebar_profile_card(current_user: dict[str, Any], api_ok: bool) -> N
                 st.rerun()
         else:
             all_langs = list(LANGUAGES.keys())
-            cur_lang_name = st.session_state.get("target_language", "Telugu")
+            cur_lang_name = st.session_state.get("target_language", "English")
             new_name = st.text_input("Display Name", value=full_name, key="acct_edit_name")
             new_lang = st.selectbox(
                 "Default Language",

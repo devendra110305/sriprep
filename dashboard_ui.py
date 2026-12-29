@@ -252,7 +252,7 @@ def compute_dashboard_metrics(
     sessions: list[dict[str, Any]],
     courses: list[dict[str, Any]],
     progress_by_course: Mapping[str, Mapping[str, Any]] | None = None,
-    active_language: str = "Telugu",
+    active_language: str = "English",
     live_history: list[dict[str, Any]] | None = None,
     course_filter: str = "All Tracks",
     window_filter: str = "All Time",
