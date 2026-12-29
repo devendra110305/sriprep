@@ -20,6 +20,21 @@ from auth_service import (
     sync_google_oidc_user,
 )
 from auth_ui import render_auth_gate, render_sidebar_profile_card
+from dashboard_ui import (
+    get_verified_sarvam_stack_status,
+    render_dashboard_view,
+    render_judge_fast_track_expander,
+)
+from ui_i18n import t as ui_t, translate_nav_label
+from ui_3d import (
+    build_3d_flip_flashcard_html,
+    build_3d_skill_path_html,
+    build_3d_stepper_html,
+    build_skill_constellation_orb_html,
+    build_voice_agent_studio_frame_html,
+    compute_engines_badge_counts,
+    inject_3d_theme_css,
+)
 from certificate_service import (
     certificate_to_verification_json,
     evaluate_certificate_eligibility,
@@ -143,13 +158,10 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-# Optional st_yled Bauhaus theme layer (never blocks app startup if unavailable)
-try:
-    import st_yled
-
-    st_yled.init(theme="bauhaus")
-except Exception as _st_yled_exc:
-    logger.debug("st_yled init skipped: %s", _st_yled_exc)
+# NOTE: st_yled.init(theme="bauhaus") is intentionally disabled because it overwrites
+# .streamlit/config.toml on startup with a light cream/red palette, breaking our unified
+# dark obsidian + warm saffron theme across sidebar and main canvas.
+st.markdown(inject_3d_theme_css(), unsafe_allow_html=True)
 
 # Cache ONLY the SQLiteBackend (no widgets) so streamlit-fyr CookieManager runs outside cache.
 @st.cache_resource
@@ -199,7 +211,7 @@ st.markdown(
       .block-container {
         padding-top: 1.25rem !important;
         padding-bottom: 2.5rem !important;
-        max-width: 1240px;
+        max-width: 1380px;
         box-sizing: border-box;
       }
       .sri-hero-box, .sri-card, .sri-qcard, .sri-welcome,
@@ -677,6 +689,7 @@ def _init_state() -> None:
         "previous_topics": [],
         "history": [],
         "target_language": "Telugu",
+        "ui_lang_mode": "Entire App in Same Language",
         "speaker": "shubh",
         "tts_model": "bulbul:v4-flash",
         "pace": 1.0,
@@ -953,23 +966,40 @@ pills_html = "".join(
     for k, label in SARVAM_PRODUCTS
 )
 
-hero_left, hero_right = st.columns([4.6, 1.5])
+_ui_lang = (
+    st.session_state.get("target_language", "Telugu")
+    if st.session_state.get("ui_lang_mode", "Entire App in Same Language") == "Entire App in Same Language"
+    else "English"
+)
+try:
+    _hero_secrets = st.secrets
+except Exception:
+    _hero_secrets = None
+_hero_stack = get_verified_sarvam_stack_status(secrets=_hero_secrets)
+_hero_cfg_count = sum(1 for r in _hero_stack if r["configured"])
+_eng_counts = compute_engines_badge_counts(
+    telemetry=telemetry,
+    configured_count=_hero_cfg_count,
+    product_keys=[k for k, _ in SARVAM_PRODUCTS],
+)
+
+hero_left, hero_right = st.columns([2.65, 1.0])
 with hero_left:
     st.markdown(
         f"""
-        <div class="sri-hero-box">
+        <div class="sri3d-hero-shell">
           <div class="sri-hero-top">
             <div class="sri-brand">
               <div class="sri-logo-badge">🎓</div>
               <div>
                 <h1 class="sri-title">Sri<span class="sri-grad">Prep</span></h1>
                 <p class="sri-tagline">
-                  Voice-first AI study &amp; interview mentor · <strong>14 Indian Languages</strong> · <strong>100% Sarvam-Native</strong>
+                  {html.escape(ui_t('hero_tagline', _ui_lang), quote=True)} · <strong>14 Indian Languages</strong> · <strong>Built on Sarvam AI · Python &amp; Streamlit</strong>
                 </p>
               </div>
             </div>
             <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
-              <span class="sri-badge">⚡ {lit_count}/{len(SARVAM_PRODUCTS)} Engines</span>
+              <span class="sri-badge">● {_eng_counts['configured']}/{_eng_counts['total']} {html.escape(ui_t('ready', _ui_lang), quote=True)} · {_eng_counts['used']} {html.escape(ui_t('used', _ui_lang), quote=True)}</span>
               <span class="sri-badge sri-badge-indigo">Resolution 04</span>
             </div>
           </div>
@@ -978,29 +1008,34 @@ with hero_left:
         """,
         unsafe_allow_html=True,
     )
-with hero_right:
-    st.write("")
-    if st.button("⬇️ Install App", type="primary", use_container_width=True, key="hero_install_btn"):
+    if st.button(f"⬇️ {ui_t('install_app', _ui_lang)}", type="primary", key="hero_install_btn"):
         st.session_state["_install_key"] = "hero"
         _open_install_dialog()
+with hero_right:
+    components.html(build_skill_constellation_orb_html(), height=184, scrolling=False)
 
 
 def _render_stepper(active_step: int) -> None:
-    labels = ["Notes Ready", "Viva Active", "Answer Captured", "Prism Scored"]
-    parts: list[str] = []
-    for idx, label in enumerate(labels, start=1):
-        cls, inner = (
-            ("sri-node sri-node-done", "✓") if idx < active_step
-            else (("sri-node sri-node-active", str(idx)) if idx == active_step else ("sri-node", str(idx)))
-        )
-        parts.append(f'<div class="{cls}"><span class="sri-node-circle">{inner}</span>{html.escape(label)}</div>')
-        if idx < len(labels):
-            conn = "sri-connector sri-connector-done" if idx < active_step else "sri-connector"
-            parts.append(f'<div class="{conn}"></div>')
-    st.markdown(f'<div class="sri-stepper">{"".join(parts)}</div>', unsafe_allow_html=True)
+    st.markdown(
+        build_3d_stepper_html(
+            active_step,
+            labels=(
+                ui_t("step_notes", _ui_lang),
+                ui_t("step_viva", _ui_lang),
+                ui_t("step_answer", _ui_lang),
+                ui_t("step_scored", _ui_lang),
+            ),
+        ),
+        unsafe_allow_html=True,
+    )
 
 
 _render_stepper(_compute_active_step())
+try:
+    _judge_secrets = st.secrets
+except Exception:
+    _judge_secrets = None
+render_judge_fast_track_expander(secrets=_judge_secrets)
 
 
 # ---------------------------------------------------------------------------
@@ -1029,7 +1064,7 @@ with st.sidebar:
                 st.rerun()
 
     st.session_state["learner_name"] = st.text_input(
-        "Learner Name (Certificate)",
+        ui_t("learner_name", _ui_lang),
         value=st.session_state["learner_name"],
         placeholder="SriPrep Learner",
     )
@@ -1065,16 +1100,98 @@ with st.sidebar:
     st.markdown(
         f"""
         <div class="sri-mini-stats">
-          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_sessions']}</div><div style="font-size:0.64rem; opacity:0.72;">Sessions</div></div>
-          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_completed_course_days']}</div><div style="font-size:0.64rem; opacity:0.72;">Track Days</div></div>
-          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['certificates_earned']}</div><div style="font-size:0.64rem; opacity:0.72;">Certs</div></div>
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_sessions']}</div><div style="font-size:0.64rem; opacity:0.72;">{html.escape(ui_t('sessions', _ui_lang), quote=True)}</div></div>
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['total_completed_course_days']}</div><div style="font-size:0.64rem; opacity:0.72;">{html.escape(ui_t('track_days', _ui_lang), quote=True)}</div></div>
+          <div class="sri-mini-stat"><div style="font-size:0.95rem; font-weight:800;">{_side_stats['certificates_earned']}</div><div style="font-size:0.64rem; opacity:0.72;">{html.escape(ui_t('certs', _ui_lang), quote=True)}</div></div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
+    # Professional Left-Sidebar Navigation Rail (Admin tab strictly gated)
+    is_admin = is_admin_user(CURRENT_USER)
+    tab_titles = [
+        "📈 Dashboard",
+        "🎙️ Live Voice Viva",
+        "📚 Courses & 7-Day Track",
+        "🃏 Flashcards",
+        "🗣️ Notes & Clone",
+        "🤖 AI Voice Assistant",
+        "📞 Live Voice Agent",
+        "Study Planner (Cowork)",
+        "🗂️ Session History",
+        "🎓 Certificates",
+        "📊 Mastery & Export",
+    ]
+    if is_admin:
+        tab_titles.append("📊 Admin Analytics")
+
+    _pending_nav = st.session_state.pop("_pending_studio_view", None)
+    if _pending_nav in tab_titles:
+        st.session_state["active_studio_view"] = _pending_nav
+        st.session_state["studio_nav_control"] = _pending_nav
+    elif st.session_state.get("studio_nav_control") in tab_titles and st.session_state.get("studio_nav_control") != st.session_state.get("active_studio_view"):
+        st.session_state["active_studio_view"] = st.session_state["studio_nav_control"]
+
+    if st.session_state.get("active_studio_view") not in tab_titles:
+        st.session_state["active_studio_view"] = tab_titles[0]
+
+    st.markdown(f'<div class="sri3d-nav-heading">{html.escape(ui_t("workspace", _ui_lang), quote=True)}</div>', unsafe_allow_html=True)
+    # Gmail-style floating primary "Compose" CTA -> jumps straight to Live Voice Viva
+    st.markdown('<div class="sri-compose-wrap">', unsafe_allow_html=True)
+    if st.button(f"🎙️  {ui_t('start_viva', _ui_lang)}", key="sidebar_compose_viva", use_container_width=True):
+        st.session_state["active_studio_view"] = "🎙️ Live Voice Viva"
+        st.session_state["studio_nav_control"] = "🎙️ Live Voice Viva"
+        st.rerun()
+    st.markdown('</div>', unsafe_allow_html=True)
+
+    _primary_nav = [
+        "📈 Dashboard",
+        "🎙️ Live Voice Viva",
+        "📚 Courses & 7-Day Track",
+        "🃏 Flashcards",
+        "🗣️ Notes & Clone",
+        "🗂️ Session History",
+        "🎓 Certificates",
+    ]
+    _more_nav = [t for t in tab_titles if t not in _primary_nav]
+    _nav_counts = {
+        "📚 Courses & 7-Day Track": len(_cached_list_courses()),
+        "🗂️ Session History": int(_side_stats["total_sessions"] or 0),
+        "🎓 Certificates": int(_side_stats["certificates_earned"] or 0),
+    }
+
+    for _nav_i, _nav_title in enumerate(_primary_nav):
+        _is_active_nav = (st.session_state["active_studio_view"] == _nav_title)
+        _cnt = _nav_counts.get(_nav_title, 0)
+        _disp_nav = translate_nav_label(_nav_title, _ui_lang)
+        _btn_label = f"{_disp_nav} ({_cnt})" if _cnt > 0 else _disp_nav
+        if st.button(
+            _btn_label,
+            key=f"sidebar_nav_{_nav_i}",
+            type="primary" if _is_active_nav else "secondary",
+            use_container_width=True,
+        ):
+            st.session_state["active_studio_view"] = _nav_title
+            st.session_state["studio_nav_control"] = _nav_title
+            st.rerun()
+
+    _more_active = st.session_state["active_studio_view"] in _more_nav
+    with st.expander(ui_t("more_tools", _ui_lang), expanded=_more_active):
+        for _j, _nav_title in enumerate(_more_nav):
+            _is_active_nav = (st.session_state["active_studio_view"] == _nav_title)
+            if st.button(
+                translate_nav_label(_nav_title, _ui_lang),
+                key=f"sidebar_nav_more_{_j}",
+                type="primary" if _is_active_nav else "secondary",
+                use_container_width=True,
+            ):
+                st.session_state["active_studio_view"] = _nav_title
+                st.session_state["studio_nav_control"] = _nav_title
+                st.rerun()
+
     st.divider()
-    st.markdown("#### 🌏 Language (14 Supported)")
+    st.markdown(f"#### 🌏 {ui_t('lang_heading', _ui_lang)}")
     p1, p2 = st.columns(2)
     for idx, pname in enumerate(PINNED_LANGUAGES):
         target_col = p1 if idx % 2 == 0 else p2
@@ -1099,6 +1216,19 @@ with st.sidebar:
     )
     if picked != st.session_state["target_language"]:
         _select_language(picked)
+        st.rerun()
+
+    _ui_mode_opts = ["Voice & AI only (English UI)", "Entire App in Same Language"]
+    _cur_ui_mode = st.session_state.get("ui_lang_mode", "Entire App in Same Language")
+    _picked_ui_mode = st.radio(
+        "Interface Language Mode",
+        options=_ui_mode_opts,
+        index=_ui_mode_opts.index(_cur_ui_mode) if _cur_ui_mode in _ui_mode_opts else 1,
+        key="ui_lang_mode_radio",
+        help="Keep buttons/labels in English while voice speaks your language, or translate the entire app into the same language.",
+    )
+    if _picked_ui_mode != _cur_ui_mode:
+        st.session_state["ui_lang_mode"] = _picked_ui_mode
         st.rerun()
 
     lang_meta = get_language_meta(st.session_state["target_language"])
@@ -1236,50 +1366,10 @@ with st.expander("📖 Preview Active Study Notes", expanded=False):
 
 
 # ---------------------------------------------------------------------------
-# Tabs (Admin tab shown ONLY if verified Google OIDC or dev-bypass local admin)
+# Active View Resolution (driven by left-sidebar navigation rail above)
 # ---------------------------------------------------------------------------
 
-is_admin = is_admin_user(CURRENT_USER)
-
-tab_titles = [
-    "🎙️ Live Voice Viva",
-    "📚 Courses & 7-Day Track",
-    "🃏 Flashcards",
-    "🗣️ Notes & Clone",
-    "🤖 AI Voice Assistant",
-    "📞 Live Voice Agent",
-    "Study Planner (Cowork)",
-    "🗂️ Session History",
-    "🎓 Certificates",
-    "📊 Mastery & Export",
-]
-if is_admin:
-    tab_titles.append("📊 Admin Analytics")
-
-if st.session_state.get("active_studio_view") not in tab_titles:
-    st.session_state["active_studio_view"] = tab_titles[0]
-
-if hasattr(st, "segmented_control"):
-    _picked_view = st.segmented_control(
-        "Workspace",
-        options=tab_titles,
-        default=st.session_state["active_studio_view"],
-        key="studio_nav_control",
-        label_visibility="collapsed",
-    )
-    if _picked_view in tab_titles:
-        st.session_state["active_studio_view"] = _picked_view
-    active_view = st.session_state["active_studio_view"]
-else:
-    active_view = st.radio(
-        "Workspace",
-        options=tab_titles,
-        index=tab_titles.index(st.session_state["active_studio_view"]),
-        horizontal=True,
-        key="studio_nav_radio",
-        label_visibility="collapsed",
-    )
-    st.session_state["active_studio_view"] = active_view
+active_view = st.session_state["active_studio_view"]
 
 active_learner_id = ACTIVE_USER_ID
 
@@ -1289,8 +1379,27 @@ active_lang_code = active_meta["code"]
 roman_label = active_meta["roman_label"]
 
 
+# =========================== TAB 0: DASHBOARD ===============================
+if active_view == "📈 Dashboard":
+    analytics.page("learning_dashboard")
+    _dash_courses = list_courses()
+    _dash_sessions = get_sessions(active_learner_id, limit=200)
+    _dash_progress = {
+        str(c.get("course_id") or c.get("id")): get_course_progress(active_learner_id, str(c.get("course_id") or c.get("id")))
+        for c in _dash_courses
+    }
+    render_dashboard_view(
+        sessions=_dash_sessions,
+        courses=_dash_courses,
+        progress_by_course=_dash_progress,
+        active_language=active_lang,
+        is_guest=(CURRENT_USER.get("auth_provider", "guest") == "guest"),
+        live_history=st.session_state.get("history"),
+        ui_language=_ui_lang,
+    )
+
 # =========================== TAB 1: LIVE VOICE VIVA =========================
-if active_view == "🎙️ Live Voice Viva":
+elif active_view == "🎙️ Live Voice Viva":
     analytics.page("live_voice_viva")
 
     # Practice Mode Toggle
@@ -1928,33 +2037,7 @@ elif active_view == "📚 Courses & 7-Day Track":
         for outcome in active_course["learning_outcomes"]:
             st.markdown(f"- {outcome}")
 
-    for day_rec in active_cprog["days"]:
-        dnum = int(day_rec["day_number"])
-        row_cls = (
-            "sri-day-row sri-day-row-pass"
-            if day_rec["status"] == "completed"
-            else ("sri-day-row sri-day-row-prog" if day_rec["status"] == "in_progress" else "sri-day-row")
-        )
-        pill = (
-            '<span class="sri-chip sri-chip-green">Passed</span>'
-            if day_rec["status"] == "completed"
-            else (
-                '<span class="sri-chip sri-chip-amber">In Progress</span>'
-                if day_rec["status"] == "in_progress"
-                else '<span class="sri-chip sri-chip-muted">Not Started</span>'
-            )
-        )
-        cap_badge = ' <span class="sri-chip">CAPSTONE</span>' if day_rec["is_capstone"] else ""
-        st.markdown(
-            f'<div class="{row_cls}">'
-            f'<div><strong>Day {dnum}: {html.escape(day_rec["title"])}</strong>{cap_badge}'
-            f'<div style="font-size:0.79rem; opacity:0.76;">{html.escape(day_rec["objective"])}</div></div>'
-            f'<div style="text-align:right; font-size:0.8rem;">{pill} '
-            f'Best: <strong>{day_rec["best_score"]:.0f}/{int(day_rec["threshold"])}</strong> · '
-            f'Attempts: {day_rec["attempts"]}</div>'
-            f'</div>',
-            unsafe_allow_html=True,
-        )
+    st.markdown(build_3d_skill_path_html(active_cprog["days"]), unsafe_allow_html=True)
 
     day_choices = list(range(1, 8))
     cur_day = int(st.session_state.get("selected_course_day") or 1)
@@ -2206,12 +2289,17 @@ elif active_view == "🃏 Flashcards":
         is_m = idx in mastered
         st.progress(len(mastered) / len(cards), text=f"Mastered: {len(mastered)} / {len(cards)}")
         flipped = st.session_state["flashcard_flipped"]
-        ccls = "sri-flashcard sri-flashcard-back" if flipped else "sri-flashcard"
-        st.markdown(
-            f'<div class="{ccls}"><div class="sri-fc-side">{"ANSWER" if flipped else "QUESTION"} · {html.escape(card["tag"])}{" · ✓" if is_m else ""}</div>'
-            f'<div class="sri-fc-index">{idx + 1:02d} / {len(cards):02d}</div>'
-            f'<div style="font-size:1.3rem; font-weight:700; line-height:1.58; max-width:760px;">{html.escape(card["back"] if flipped else card["front"])}</div></div>',
-            unsafe_allow_html=True,
+        components.html(
+            build_3d_flip_flashcard_html(
+                front=card["back"] if flipped else card["front"],
+                back=card["front"] if flipped else card["back"],
+                tag=card["tag"],
+                index=idx + 1,
+                total=len(cards),
+                mastered=is_m,
+            ),
+            height=268,
+            scrolling=False,
         )
         n1, n2, n3, n4 = st.columns(4)
         with n1:
@@ -2776,20 +2864,7 @@ elif active_view == "📞 Live Voice Agent":
         )
         st.caption("Allow browser microphone permissions when clicking **Start Viva Call**.")
 
-        widget_doc = (
-            embed_html
-            if ("<!doctype" in embed_html.lower() or "<html" in embed_html.lower())
-            else (
-                '<!DOCTYPE html><html><head><meta charset="UTF-8" />'
-                '<meta name="viewport" content="width=device-width, initial-scale=1.0" /></head>'
-                '<body style="margin:0; padding:16px; width:100%; max-width:100%; min-height:460px; '
-                'background:#0f172a; border-radius:14px; display:flex; flex-direction:column; '
-                'align-items:center; justify-content:center; font-family:system-ui,sans-serif; '
-                'color:#e2e8f0; box-sizing:border-box; overflow:hidden;">\n'
-                f"{embed_html}\n"
-                "</body></html>"
-            )
-        )
+        widget_doc = build_voice_agent_studio_frame_html(embed_html)
         components.html(widget_doc, height=500, scrolling=False)
     else:
         st.info(

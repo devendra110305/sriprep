@@ -20,19 +20,19 @@ gatherUsageStats = false
 # A TOML theme file must contain a [theme] table with theme options.
 # Any theme options defined in the app's config.toml file will override
 # those defined in the TOML theme file.
-# base =
+base = "dark"
 
 # Primary accent color.
-primaryColor = "#D7263D"
+primaryColor = "#EA580C"
 
 # Background color of the app.
-backgroundColor = "#F5F1E8"
+backgroundColor = "#090D16"
 
 # Background color used for most interactive widgets.
-secondaryBackgroundColor = "#E8E1D3"
+secondaryBackgroundColor = "#111827"
 
 # Color used for almost all text.
-textColor = "#111111"
+textColor = "#F8FAFC"
 
 # Red color used in the basic color palette.
 #
@@ -232,7 +232,7 @@ textColor = "#111111"
 # Color used for all links.
 #
 # This defaults to the resolved value of `blueTextColor`.
-linkColor = "#0057B8"
+linkColor = "#F97316"
 
 # Whether or not links should be displayed with an underline.
 # linkUnderline =
@@ -243,7 +243,7 @@ linkColor = "#0057B8"
 # codeTextColor =
 
 # Background color used for code blocks.
-codeBackgroundColor = "#EFE7D8"
+codeBackgroundColor = "#182231"
 
 # The font family for all text, except code blocks.
 #
@@ -260,7 +260,7 @@ codeBackgroundColor = "#EFE7D8"
 # For example, you can use the following:
 #
 # font = "cool-font, fallback-cool-font, sans-serif"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 
 # An array of fonts to use in your app.
 #
@@ -334,7 +334,7 @@ baseFontWeight = 400
 # fallbacks
 #
 # If this isn't set, Streamlit uses `theme.font` for headings.
-headingFont = "Oswald:https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap"
 
 # One or more font sizes for h1-h6 headings.
 #
@@ -430,7 +430,7 @@ codeFontWeight = 500
 #
 # For example, you can use "10px", "0.5rem", or "2rem". To follow best
 # practices, use rem instead of pixels when specifying a numeric size.
-baseRadius = "2px"
+baseRadius = "8px"
 
 # The radius used as basis for the corners of buttons.
 #
@@ -446,15 +446,15 @@ baseRadius = "2px"
 # practices, use rem instead of pixels when specifying a numeric size.
 #
 # If this isn't set, Streamlit uses `theme.baseRadius` instead.
-buttonRadius = "2px"
+buttonRadius = "6px"
 
 # The color of the border around elements.
-borderColor = "#D8CCB8"
+borderColor = "#1E293B"
 
 # The color of the border around dataframes and tables.
 #
 # If this isn't set, Streamlit uses `theme.borderColor` instead.
-dataframeBorderColor = "#CFC3AE"
+dataframeBorderColor = "#1E293B"
 
 # The background color of the dataframe's header.
 #
@@ -463,7 +463,7 @@ dataframeBorderColor = "#CFC3AE"
 # the bottom row of data editors with a dynamic number of rows. If this
 # isn't set, Streamlit uses a mix of `theme.backgroundColor` and
 # `theme.secondaryBackgroundColor`.
-dataframeHeaderBackgroundColor = "#E3D8C5"
+dataframeHeaderBackgroundColor = "#172033"
 
 # Whether to show a border around input widgets.
 showWidgetBorder = true
@@ -574,16 +574,16 @@ showSidebarBorder = true
 [theme.sidebar]
 
 # Primary accent color.
-primaryColor = "#F2C230"
+primaryColor = "#EA580C"
 
 # Background color of the app.
-backgroundColor = "#ECE4D3"
+backgroundColor = "#0D1321"
 
 # Background color used for most interactive widgets.
-secondaryBackgroundColor = "#E0D4BE"
+secondaryBackgroundColor = "#111827"
 
 # Color used for almost all text.
-textColor = "#1A1A1A"
+textColor = "#F8FAFC"
 
 # Red color used in the basic color palette.
 #
@@ -783,7 +783,7 @@ textColor = "#1A1A1A"
 # Color used for all links.
 #
 # This defaults to the resolved value of `blueTextColor`.
-linkColor = "#0057B8"
+linkColor = "#F97316"
 
 # Whether or not links should be displayed with an underline.
 # linkUnderline =
@@ -794,7 +794,7 @@ linkColor = "#0057B8"
 # codeTextColor =
 
 # Background color used for code blocks.
-codeBackgroundColor = "#D9CCB3"
+codeBackgroundColor = "#182231"
 
 # The font family for all text, except code blocks.
 #
@@ -811,7 +811,7 @@ codeBackgroundColor = "#D9CCB3"
 # For example, you can use the following:
 #
 # font = "cool-font, fallback-cool-font, sans-serif"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 
 # The font family to use for headings.
 #
@@ -826,7 +826,7 @@ font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;
 # fallbacks
 #
 # If this isn't set, Streamlit uses `theme.font` for headings.
-headingFont = "Oswald:https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap"
 
 # One or more font sizes for h1-h6 headings.
 #
@@ -922,7 +922,7 @@ codeFontWeight = 500
 #
 # For example, you can use "10px", "0.5rem", or "2rem". To follow best
 # practices, use rem instead of pixels when specifying a numeric size.
-baseRadius = "2px"
+baseRadius = "8px"
 
 # The radius used as basis for the corners of buttons.
 #
@@ -938,7 +938,7 @@ baseRadius = "2px"
 # practices, use rem instead of pixels when specifying a numeric size.
 #
 # If this isn't set, Streamlit uses `theme.baseRadius` instead.
-buttonRadius = "2px"
+buttonRadius = "6px"
 
 # The color of the border around elements.
 borderColor = "#CCBDA4"
@@ -964,16 +964,16 @@ showWidgetBorder = true
 [theme.light]
 
 # Primary accent color.
-primaryColor = "#D7263D"
+primaryColor = "#EA580C"
 
 # Background color of the app.
-backgroundColor = "#F5F1E8"
+backgroundColor = "#090D16"
 
 # Background color used for most interactive widgets.
-secondaryBackgroundColor = "#E8E1D3"
+secondaryBackgroundColor = "#111827"
 
 # Color used for almost all text.
-textColor = "#111111"
+textColor = "#F8FAFC"
 
 # Red color used in the basic color palette.
 #
@@ -1173,7 +1173,7 @@ textColor = "#111111"
 # Color used for all links.
 #
 # This defaults to the resolved value of `blueTextColor`.
-linkColor = "#0057B8"
+linkColor = "#F97316"
 
 # Whether or not links should be displayed with an underline.
 # linkUnderline =
@@ -1184,7 +1184,7 @@ linkColor = "#0057B8"
 # codeTextColor =
 
 # Background color used for code blocks.
-codeBackgroundColor = "#EFE7D8"
+codeBackgroundColor = "#182231"
 
 # The font family for all text, except code blocks.
 #
@@ -1201,7 +1201,7 @@ codeBackgroundColor = "#EFE7D8"
 # For example, you can use the following:
 #
 # font = "cool-font, fallback-cool-font, sans-serif"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 
 # The font family to use for headings.
 #
@@ -1216,7 +1216,7 @@ font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;
 # fallbacks
 #
 # If this isn't set, Streamlit uses `theme.font` for headings.
-headingFont = "Oswald:https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap"
 
 # One or more font sizes for h1-h6 headings.
 #
@@ -1312,7 +1312,7 @@ codeFontWeight = 500
 #
 # For example, you can use "10px", "0.5rem", or "2rem". To follow best
 # practices, use rem instead of pixels when specifying a numeric size.
-baseRadius = "2px"
+baseRadius = "8px"
 
 # The radius used as basis for the corners of buttons.
 #
@@ -1328,15 +1328,15 @@ baseRadius = "2px"
 # practices, use rem instead of pixels when specifying a numeric size.
 #
 # If this isn't set, Streamlit uses `theme.baseRadius` instead.
-buttonRadius = "2px"
+buttonRadius = "6px"
 
 # The color of the border around elements.
-borderColor = "#D8CCB8"
+borderColor = "#1E293B"
 
 # The color of the border around dataframes and tables.
 #
 # If this isn't set, Streamlit uses `theme.borderColor` instead.
-dataframeBorderColor = "#CFC3AE"
+dataframeBorderColor = "#1E293B"
 
 # The background color of the dataframe's header.
 #
@@ -1345,7 +1345,7 @@ dataframeBorderColor = "#CFC3AE"
 # the bottom row of data editors with a dynamic number of rows. If this
 # isn't set, Streamlit uses a mix of `theme.backgroundColor` and
 # `theme.secondaryBackgroundColor`.
-dataframeHeaderBackgroundColor = "#E3D8C5"
+dataframeHeaderBackgroundColor = "#172033"
 
 # Whether to show a border around input widgets.
 showWidgetBorder = true
@@ -1354,7 +1354,7 @@ showWidgetBorder = true
 [theme.dark]
 
 # Primary accent color.
-primaryColor = "#F2C230"
+primaryColor = "#EA580C"
 
 # Background color of the app.
 backgroundColor = "#141414"
@@ -1591,7 +1591,7 @@ codeBackgroundColor = "#242424"
 # For example, you can use the following:
 #
 # font = "cool-font, fallback-cool-font, sans-serif"
-font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
 
 # The font family to use for headings.
 #
@@ -1606,7 +1606,7 @@ font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;
 # fallbacks
 #
 # If this isn't set, Streamlit uses `theme.font` for headings.
-headingFont = "Oswald:https://fonts.googleapis.com/css2?family=Oswald:wght@400;600&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&display=swap"
 
 # One or more font sizes for h1-h6 headings.
 #
@@ -1702,7 +1702,7 @@ codeFontWeight = 500
 #
 # For example, you can use "10px", "0.5rem", or "2rem". To follow best
 # practices, use rem instead of pixels when specifying a numeric size.
-baseRadius = "2px"
+baseRadius = "8px"
 
 # The radius used as basis for the corners of buttons.
 #
@@ -1718,7 +1718,7 @@ baseRadius = "2px"
 # practices, use rem instead of pixels when specifying a numeric size.
 #
 # If this isn't set, Streamlit uses `theme.baseRadius` instead.
-buttonRadius = "2px"
+buttonRadius = "6px"
 
 # The color of the border around elements.
 borderColor = "#353535"

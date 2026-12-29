@@ -45,11 +45,12 @@ Result:  exit=0 (19 files checked, 0 errors)
 ### Automated Offline Unit Test Suite
 ```text
 Command: .\.venv\Scripts\python.exe -m unittest discover -s tests -v
-Result:  Ran 56 tests in 5.364s — OK
+Result:  Ran 61 tests in 4.238s — OK
 ```
 
 Breakdown by test file:
 - **`tests/test_smoke.py` (26 tests):** Core Sarvam-native allowlist (zero third-party model refs), 14-language registry & Odia `od-IN`/`or-IN` split, Tier-2 `sarvam-translate:v1` routing, 70K+ char TF-IDF smart chunking, PDF/image MIME guards & bundled PDFs, SVG/HTML Sprint certificate & `.bat` launcher (HTTPS fallback default), PWA manifest icon integrity & iOS Safari install guide, OIDC placeholder detection, `_safe_secret` / missing `[auth]` guest safety, Linux-safe absolute `Path` constants, JSON extraction & input guards, Samvaad embed builder, and 12-language Voice Cloning matrix.
+- **`tests/test_dashboard_ui.py` (5 tests):** Empty Guest Demo zero-state (no fake deltas/div-by-zero), populated session aggregation/averages/deltas/`Last 7 Days` & course filters/PII-free JSON+CSV export, mixed-language edge cases (`te-IN`/`hi-IN`/`ta-IN`/`od-IN`, missing score/timestamp, CSV escaping) + `.streamlit/config.toml` dark design-system tokens, 9-product boolean-only Judge stack checklist (zero leaked secrets), and PWA icon pixel-dimension integrity + HTTPS public URL fallback.
 - **`tests/test_courses_persistence.py` (6 tests):** Verified **7 courses** × **7 unique days** (1–7, Day 7 Capstone, `60/70` thresholds); SQLite persistence round-trip & dashboard streak stats; ownership isolation between learners & `delete_session` progress recalculation; strict certificate gating, idempotent issuance, `evidence_session_ids` matching, SHA-256 tamper detection, and XML-escaped SVG rendering; idempotent JSON backup export/import & invalid payload rejection.
 - **`tests/test_auth_and_voice_assistant.py` (11 tests):** PBKDF2-HMAC-SHA256 (`260,000` iterations, unique 16-byte salt) hashing & verification; signup field validation; register/login round-trip (case-insensitive email, no `password_hash` leak, duplicate rejection); 5-attempt / 10-min window / 5-min lockout throttling & reset; local password change; strict `is_admin_user` denial for Guests & unverified local signups (allowing verified `google_oidc` or `SRIPREP_DEV_BYPASS=1`); missing `[auth]` safety; intent classifier (`explain`, `quiz`, `example`, `summarize`, `translate_terms`, `study_coach`, `general_qa`); markdown stripping for TTS; mocked Sarvam 105B / Tier-2 no-TTS / local fallback reply; and isolated SQLite chat history + Markdown transcript export.
 - **`tests/test_performance_guards.py` (5 tests):** Audio SHA-256 deduplication, bounded 8-item LRU TTS cache eviction/hit, hot-path SQLite indexes, `SRIPREP_DB_PATH` env override, and deterministic TTS cache keys.
@@ -89,7 +90,8 @@ git check-ignore -v verification:
 
 - **PASSED (Automated Offline / Local):**
   - `py_compile` across all `19` `.py` files (`0` errors)
-  - `56/56` offline `unittest` cases across 5 test suites (`5.364s`)
+  - `61/61` offline `unittest` cases across 6 test suites (`4.238s`)
+  - `AppTest` smoke check on **`📈 Dashboard`**, 5-second *Aha!* strip, collapsed Judge stack panel, and quick navigation to **`📚 Courses & 7-Day Track`** (`0` exceptions)
   - Secret-pattern scan (`PASS`, `0` leaks across `35` files) and `.gitignore` coverage (`.env`, `.streamlit/secrets.toml`, `sriprep_telemetry.db`, `demo_assets/`, `demo_video/`, `demo_output/`, `data/*.db*`)
   - Public GitHub (`HTTP 200`) and headless live Streamlit Cloud render (`SriPrep — AI Study & Interview Mentor · Streamlit`, zero error banners)
 - **OBSERVED LIVE (Manual Runs & 3:26 Demo Video):**
